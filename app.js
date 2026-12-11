@@ -59,7 +59,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 7;
+const VERSION = 8;
 const BUILD_DATE = '11. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -608,9 +608,10 @@ async function preparePhoto(file, crop169) {
 }
 const canvasToBlob = (c, q) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Převod na JPEG selhal.'))), 'image/jpeg', q));
 /* Střed zdroje (obrázek, bitmapa nebo video) oříznutý na 16:9 (na výšku 9:16), ve plném rozlišení. */
-function cropTo169(src) {
+function cropTo169(src, portrait) {
   const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
-  const ratio = w >= h ? 16 / 9 : 9 / 16;
+  const isPortrait = portrait === undefined ? h > w : portrait;
+  const ratio = isPortrait ? 9 / 16 : 16 / 9;
   let cw = w, ch = h;
   if (w / h > ratio) cw = Math.round(h * ratio); else ch = Math.round(w / ratio);
   const c = document.createElement('canvas'); c.width = cw; c.height = ch;
@@ -620,12 +621,41 @@ function cropTo169(src) {
 }
 
 /* Fotoaparát přímo v aplikaci: živý náhled 16:9 a nejvyšší rozlišení, které zařízení nabídne. */
-let camStream = null, camTarget = null, camShots = 0, camBusy = false;
+let camStream = null, camTarget = null, camShots = 0, camBusy = false, camMode = null;
+// Orientace náhledu i snímku se řídí otočením obrazovky (na výšku 9:16, na šířku 16:9), ne rozměry videa,
+// protože ty se po otočení zařízení mění se zpožděním nebo vůbec.
+const camPortrait = () => matchMedia('(orientation: portrait)').matches;
+async function camStart() {
+  const portrait = camPortrait();
+  camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+    facingMode: { ideal: 'environment' },
+    width: { ideal: portrait ? 2304 : 4096 }, height: { ideal: portrait ? 4096 : 2304 },
+    aspectRatio: { ideal: portrait ? 9 / 16 : 16 / 9 } } });
+  camMode = portrait ? 'portrait' : 'landscape';
+}
+let camReTimer = null;
+function camReorient() {
+  const dc = $('#dlgCamera');
+  if (!dc.open) return;
+  fitCamView();
+  clearTimeout(camReTimer);
+  camReTimer = setTimeout(async () => {
+    if (!dc.open || !camStream || camBusy) return;
+    if ((camPortrait() ? 'portrait' : 'landscape') === camMode) { fitCamView(); return; }
+    camBusy = true;
+    try {
+      camStream.getTracks().forEach(t => t.stop());
+      await camStart(); // nový proud s rozměry odpovídajícími novému otočení
+      const v = $('#camVideo'); v.srcObject = camStream;
+      try { await v.play(); } catch (e) {}
+    } catch (e) { $('#camInfo').textContent = 'Kameru se nepodařilo znovu spustit.'; }
+    finally { camBusy = false; fitCamView(); }
+  }, 300);
+}
 function fitCamView() {
   const v = $('#camVideo'), view = $('#camView'), stage = $('#camStage');
   if (!v || !stage.clientWidth) return;
-  const portrait = v.videoWidth && v.videoHeight && v.videoHeight > v.videoWidth;
-  const ratio = portrait ? 9 / 16 : 16 / 9, sw = stage.clientWidth, sh = stage.clientHeight;
+  const ratio = camPortrait() ? 9 / 16 : 16 / 9, sw = stage.clientWidth, sh = stage.clientHeight;
   let w = sw, h = sw / ratio;
   if (h > sh) { h = sh; w = sh * ratio; }
   view.style.width = Math.floor(w) + 'px'; view.style.height = Math.floor(h) + 'px';
@@ -635,8 +665,7 @@ async function openCamera(nodeId) {
   camTarget = nodeId;
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { photoTarget = nodeId; $('#fileCamera').click(); return; }
   try {
-    camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-      facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 2304 }, aspectRatio: { ideal: 16 / 9 } } });
+    await camStart();
   } catch (e) { // kamera nedostupná nebo zamítnutá: systémový fotoaparát, výsledek se ořízne na 16:9
     photoTarget = nodeId; $('#fileCamera').click(); return;
   }
@@ -655,7 +684,7 @@ async function camSnap() {
   if (camBusy || !camStream || !v.videoWidth) return;
   camBusy = true;
   try {
-    const blob = await canvasToBlob(cropTo169(v), 0.92);
+    const blob = await canvasToBlob(cropTo169(v, camPortrait()), 0.92);
     photoTarget = camTarget;
     const saved = await addPhotos([new File([blob], 'foto-' + Date.now() + '.jpg', { type: 'image/jpeg' })]);
     camShots += saved; fitCamView();
@@ -954,7 +983,9 @@ function wireDialogs() {
   dc.addEventListener('close', closeCamera);
   $('#camVideo').addEventListener('loadedmetadata', fitCamView);
   $('#camVideo').addEventListener('resize', fitCamView);
-  addEventListener('resize', () => { if (dc.open) fitCamView(); });
+  addEventListener('resize', camReorient);
+  addEventListener('orientationchange', camReorient);
+  matchMedia('(orientation: portrait)').addEventListener('change', camReorient);
   $('#fileGallery').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
   const dp = $('#dlgPhoto');
   $('#pvClose').addEventListener('click', () => dp.close());
