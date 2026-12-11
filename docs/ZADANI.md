@@ -327,4 +327,4 @@ Jasně uveď, co jsi **nemohl ověřit** (zejména fotoaparát, sdílení soubor
 - Náčrt: nástroje Pero (volně), **Úsečka**, Guma, Posun; úsečka se přichytává ke koncům čar a po 45°.
 - **Seznam svodů**: pořadové číslo a zemní odpor [Ω], záznam `drawings/svody`, součást zálohy (klíč `svody`).
 - Výrobce, Typ chrániče a Jmenovitý proud: vlastní rozbalovací seznam (tlačítko ▾) místo `<datalist>`.
-- Fotky: **původní rozlišení bez zmenšení** (kap. 9.3 už neplatí), plus malý náhled pro mřížku. „Vyfotit“ otevírá fotoaparát v aplikaci s náhledem **16:9** (nejvyšší dostupné rozlišení, ořez na střed 16:9); bez kamery se použije systémový fotoaparát a snímek se ořízne na 16:9. „Z galerie“ ořez nedělá.
+- Fotky: **původní rozlišení bez zmenšení** (kap. 9.3 už neplatí), plus malý náhled pro mřížku.

@@ -59,7 +59,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 8;
+const VERSION = 9;
 const BUILD_DATE = '11. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -484,7 +484,7 @@ function renderDetail() {
   box.append(el('section', null,
     el('div', { class: 'sec-head' }, el('h3', { id: 'photoHead' }, 'Fotografie (' + (photoCounts.get(n.id) || 0) + ')')),
     el('div', { class: 'prow' },
-      el('button', { type: 'button', class: 'btn primary', onclick: () => openCamera(n.id) }, icon('camera'), 'Vyfotit'),
+      el('button', { type: 'button', class: 'btn primary', onclick: () => { photoTarget = n.id; $('#fileCamera').click(); } }, icon('camera'), 'Vyfotit'),
       el('button', { type: 'button', class: 'btn', onclick: () => { photoTarget = n.id; $('#fileGallery').click(); } }, icon('image'), 'Z galerie'),
       status),
     el('div', { id: 'pgrid' })));
@@ -593,103 +593,14 @@ async function makeThumb(blob) {
   try { return await canvasBlob(im.src, THUMB_SIDE, 0.75); } finally { if (im.src.close) im.src.close(); im.cleanup(); }
 }
 /* vrací { blob (originál), thumb } */
-async function preparePhoto(file, crop169) {
+async function preparePhoto(file) {
   const im = await openImage(file);
   try {
-    if (crop169) { // fotka z fotoaparátu: ořez na 16:9 ve plném rozlišení
-      const c = cropTo169(im.src);
-      return { blob: await canvasToBlob(c, 0.95), thumb: await canvasBlob(c, THUMB_SIDE, 0.75) };
-    }
     const keep = /^image\/(jpeg|png|webp)$/.test(file.type);
     const blob = keep ? file : await canvasBlob(im.src, 0, 0.95);
     const thumb = (blob.size > THUMB_MIN_BYTES) ? await canvasBlob(im.src, THUMB_SIDE, 0.75) : null;
     return { blob, thumb };
   } finally { if (im.src.close) im.src.close(); im.cleanup(); }
-}
-const canvasToBlob = (c, q) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Převod na JPEG selhal.'))), 'image/jpeg', q));
-/* Střed zdroje (obrázek, bitmapa nebo video) oříznutý na 16:9 (na výšku 9:16), ve plném rozlišení. */
-function cropTo169(src, portrait) {
-  const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
-  const isPortrait = portrait === undefined ? h > w : portrait;
-  const ratio = isPortrait ? 9 / 16 : 16 / 9;
-  let cw = w, ch = h;
-  if (w / h > ratio) cw = Math.round(h * ratio); else ch = Math.round(w / ratio);
-  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch);
-  g.drawImage(src, Math.round((w - cw) / 2), Math.round((h - ch) / 2), cw, ch, 0, 0, cw, ch);
-  return c;
-}
-
-/* Fotoaparát přímo v aplikaci: živý náhled 16:9 a nejvyšší rozlišení, které zařízení nabídne. */
-let camStream = null, camTarget = null, camShots = 0, camBusy = false, camMode = null;
-// Orientace náhledu i snímku se řídí otočením obrazovky (na výšku 9:16, na šířku 16:9), ne rozměry videa,
-// protože ty se po otočení zařízení mění se zpožděním nebo vůbec.
-const camPortrait = () => matchMedia('(orientation: portrait)').matches;
-async function camStart() {
-  const portrait = camPortrait();
-  camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-    facingMode: { ideal: 'environment' },
-    width: { ideal: portrait ? 2304 : 4096 }, height: { ideal: portrait ? 4096 : 2304 },
-    aspectRatio: { ideal: portrait ? 9 / 16 : 16 / 9 } } });
-  camMode = portrait ? 'portrait' : 'landscape';
-}
-let camReTimer = null;
-function camReorient() {
-  const dc = $('#dlgCamera');
-  if (!dc.open) return;
-  fitCamView();
-  clearTimeout(camReTimer);
-  camReTimer = setTimeout(async () => {
-    if (!dc.open || !camStream || camBusy) return;
-    if ((camPortrait() ? 'portrait' : 'landscape') === camMode) { fitCamView(); return; }
-    camBusy = true;
-    try {
-      camStream.getTracks().forEach(t => t.stop());
-      await camStart(); // nový proud s rozměry odpovídajícími novému otočení
-      const v = $('#camVideo'); v.srcObject = camStream;
-      try { await v.play(); } catch (e) {}
-    } catch (e) { $('#camInfo').textContent = 'Kameru se nepodařilo znovu spustit.'; }
-    finally { camBusy = false; fitCamView(); }
-  }, 300);
-}
-function fitCamView() {
-  const v = $('#camVideo'), view = $('#camView'), stage = $('#camStage');
-  if (!v || !stage.clientWidth) return;
-  const ratio = camPortrait() ? 9 / 16 : 16 / 9, sw = stage.clientWidth, sh = stage.clientHeight;
-  let w = sw, h = sw / ratio;
-  if (h > sh) { h = sh; w = sh * ratio; }
-  view.style.width = Math.floor(w) + 'px'; view.style.height = Math.floor(h) + 'px';
-  $('#camInfo').textContent = (v.videoWidth ? v.videoWidth + '×' + v.videoHeight : '') + (camShots ? ' · uloženo: ' + camShots : '');
-}
-async function openCamera(nodeId) {
-  camTarget = nodeId;
-  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { photoTarget = nodeId; $('#fileCamera').click(); return; }
-  try {
-    await camStart();
-  } catch (e) { // kamera nedostupná nebo zamítnutá: systémový fotoaparát, výsledek se ořízne na 16:9
-    photoTarget = nodeId; $('#fileCamera').click(); return;
-  }
-  camShots = 0;
-  const v = $('#camVideo'); v.srcObject = camStream;
-  $('#dlgCamera').showModal();
-  try { await v.play(); } catch (e) {}
-  fitCamView();
-}
-function closeCamera() {
-  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
-  const v = $('#camVideo'); if (v) v.srcObject = null;
-}
-async function camSnap() {
-  const v = $('#camVideo');
-  if (camBusy || !camStream || !v.videoWidth) return;
-  camBusy = true;
-  try {
-    const blob = await canvasToBlob(cropTo169(v, camPortrait()), 0.92);
-    photoTarget = camTarget;
-    const saved = await addPhotos([new File([blob], 'foto-' + Date.now() + '.jpg', { type: 'image/jpeg' })]);
-    camShots += saved; fitCamView();
-  } catch (e) { $('#camInfo').textContent = 'Fotku se nepodařilo uložit.'; }
-  finally { camBusy = false; }
 }
 let thumbBusy = false;
 async function fillThumbs(recs, nodeId) {
@@ -709,7 +620,7 @@ async function fillThumbs(recs, nodeId) {
   if (any && selId === nodeId) renderPhotos(nodeId);
 }
 let persistAsked = false;
-async function addPhotos(files, crop169) {
+async function addPhotos(files) {
   const id = (photoTarget && nodes.has(photoTarget)) ? photoTarget : selId;
   photoTarget = null;
   if (!id || !files.length) return 0;
@@ -719,7 +630,7 @@ async function addPhotos(files, crop169) {
   let failed = 0;
   for (const f of files) {
     try {
-      const { blob, thumb } = await preparePhoto(f, crop169);
+      const { blob, thumb } = await preparePhoto(f);
       const tx = db.transaction('photos', 'readwrite');
       tx.objectStore('photos').put({ id: uuid(), nodeId: id, blob, thumb, caption: '', createdAt: Date.now() });
       await txDone(tx);
@@ -976,16 +887,7 @@ function wireDialogs() {
   $('#bkCreateStruct').addEventListener('click', () => createBackup(false));
   $('#bkShare').addEventListener('click', shareBackup);
   $('#bkImport').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await importFile(f); e.target.value = ''; });
-  $('#fileCamera').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs, true); });
-  const dc = $('#dlgCamera');
-  $('#camClose').addEventListener('click', () => dc.close());
-  $('#camShot').addEventListener('click', camSnap);
-  dc.addEventListener('close', closeCamera);
-  $('#camVideo').addEventListener('loadedmetadata', fitCamView);
-  $('#camVideo').addEventListener('resize', fitCamView);
-  addEventListener('resize', camReorient);
-  addEventListener('orientationchange', camReorient);
-  matchMedia('(orientation: portrait)').addEventListener('change', camReorient);
+  $('#fileCamera').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
   $('#fileGallery').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
   const dp = $('#dlgPhoto');
   $('#pvClose').addEventListener('click', () => dp.close());
