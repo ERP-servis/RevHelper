@@ -11,10 +11,10 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v2 (stores nodes, photos+index nodeId, drawings). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v12. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v13. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
-## Změny proti původnímu zadání (verze 6 až 12)
+## Změny proti původnímu zadání (verze 6 až 13)
 - Karta „Kreslení“ je přejmenovaná na **Hromosvod** (titulek, `aria-label` záložky, hash `#/hromosvod`; starý `#/kresleni` funguje jako alias). Obsahuje přepínač **Náčrt / Svody (n)**.
 - Náčrt (půdorys budovy, vedení hromosvodu na střeše, pozice svodů) má nástroje **Pero** (volný pohyb), **Úsečka** (tažení od bodu k bodu, přichytává se ke koncům existujících čar a k úhlům po 45°), Guma, Posun. Úsečka je tah se dvěma body, takže guma, zpět/znovu i záloha fungují beze změny. Volba barvy/tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečku).
 - **Seznam svodů**: pořadové číslo + zemní odpor [Ω] (volný text), v `drawings` pod id `svody` ({items:[{id,no,r}], updatedAt}), bez změny verze DB. Záloha má klíč `svody`; při načtení vyhrává novější `updatedAt` (stejně jako náčrt).
@@ -24,7 +24,7 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - **Vzhled (v10):** střídmý profesionální styl: neutrální šedá paleta, jediný tlumený modrý akcent (--accent), malé poloměry (--radius: 6px), tenké ohraničení místo stínů a barevných dlaždic, jednobarevné ikony ve stromu, nadpisy sekcí malými písmeny velkými. Barvy jsou jen v proměnných na začátku style.css (včetně 	heme-color v pp.js a manifestu).
 
 - **Název první karty:** titulek a ria-label záložky stromu je **Elektroinstalace** (název aplikace RevHelper zůstává v <title>, manifestu a patičce Nastavení).
-- **Úvodní obrazovka (v12):** #splash v index.html (ikona, RevHelper, www.erp-servis.cz, verze z VERSION/BUILD_DATE) se ukáže při každém spuštění, po 500 ms plynule zmizí (fade 0,35 s) a odstraní se z DOM (kód na konci pp.js).
+- **Úvodní obrazovka (v12):** #splash v index.html (ikona, RevHelper, www.erp-servis.cz, verze z VERSION/BUILD_DATE) se ukáže při každém spuštění, po 1000 ms plynule zmizí (fade 0,35 s) a odstraní se z DOM (kód na konci pp.js).
 
 ## Rozhodnutí tam, kde zadání mlčelo- „+ Přidat“ v detailu položku jen vloží do seznamu Obsah (neotevře ji). „+ Budova“ a „+“ ve stromu: široké rozložení položku otevře, úzké jen překreslí strom.
 - `lastTreeHash` se navíc drží v `sessionStorage` (přežije reload).

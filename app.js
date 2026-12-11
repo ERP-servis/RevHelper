@@ -59,7 +59,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 12;
+const VERSION = 13;
 const BUILD_DATE = '11. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -929,10 +929,10 @@ async function init() {
 }
 init();
 
-/* úvodní obrazovka: vždy při spuštění, min. 500 ms, pak plynule zmizí */
+/* úvodní obrazovka: vždy při spuštění, min. 1000 ms, pak plynule zmizí */
 (function () {
   const sp = document.getElementById('splash');
   if (!sp) return;
   document.getElementById('spVer').textContent = 'Verze ' + VERSION + ' (' + BUILD_DATE + ')';
-  setTimeout(() => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 450); }, 500);
+  setTimeout(() => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 450); }, 1000);
 })();
