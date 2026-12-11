@@ -38,7 +38,7 @@ h1, h2, h3, p { margin: 0; }
 #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .topbar {
   display: flex; align-items: center; gap: 8px;
-  padding: calc(env(safe-area-inset-top) + 10px) 14px 6px; min-height: calc(58px + env(safe-area-inset-top));
+  padding: calc(env(safe-area-inset-top) + 24px) 14px 6px; min-height: calc(72px + env(safe-area-inset-top));
   background: var(--card); border-bottom: 1px solid var(--line); flex: none;
 }
 .topbar h1 { font-size: 16px; font-weight: 600; letter-spacing: .01em; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
