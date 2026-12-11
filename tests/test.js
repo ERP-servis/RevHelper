@@ -226,7 +226,7 @@ async function suite(browser, cfg) {
   await page.locator('#setView .seg label:has-text("Světlý")').click();
   check(`[${L}] Světlý → data-theme=light`, await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'light');
   await page.locator('#setView .seg label:has-text("Tmavý")').click();
-  check(`[${L}] Tmavý → data-theme=dark a theme-color`, await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark' && await page.getAttribute('#metaTheme', 'content') === '#1c1c1e');
+  check(`[${L}] Tmavý → data-theme=dark a theme-color`, await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark' && await page.getAttribute('#metaTheme', 'content') === '#1b1f23');
   await page.locator('#setView .seg label:has-text("Auto")').click();
   check(`[${L}] Auto odstraní data-theme`, await page.evaluate(() => document.documentElement.hasAttribute('data-theme')) === false);
   // seznamy

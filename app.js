@@ -59,7 +59,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 9;
+const VERSION = 10;
 const BUILD_DATE = '11. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -174,7 +174,7 @@ function applyTheme(mode) {
   const root = document.documentElement;
   if (mode === 'light' || mode === 'dark') root.setAttribute('data-theme', mode); else root.removeAttribute('data-theme');
   const dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  $('#metaTheme').setAttribute('content', dark ? '#1c1c1e' : '#ffffff');
+  $('#metaTheme').setAttribute('content', dark ? '#1b1f23' : '#ffffff');
   Draw.redraw();
 }
 const getTheme = () => { try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; } };
