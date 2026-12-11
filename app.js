@@ -59,7 +59,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 11;
+const VERSION = 12;
 const BUILD_DATE = '11. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -222,7 +222,7 @@ function route(force) {
   $('#setView').hidden = r.v !== 'set';
   const cur = { tree: 'tabRev', draw: 'tabDraw', set: 'tabSet' }[r.v];
   document.querySelectorAll('.tabbar .tab').forEach(t => { if (t.id === cur) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
-  $('#topTitle').textContent = { tree: 'RevHelper', draw: 'Hromosvod', set: 'Nastavení' }[r.v];
+  $('#topTitle').textContent = { tree: 'Elektroinstalace', draw: 'Hromosvod', set: 'Nastavení' }[r.v];
   const act = $('#topActions'); act.textContent = '';
   if (r.v !== 'draw') Draw.hide();
   if (r.v === 'tree') {
@@ -864,7 +864,7 @@ function buildShell() {
   const tab = (id, ic, label) => el('button', { type: 'button', class: 'tab', id, 'aria-label': label, title: label,
     onclick: () => nav(id === 'tabRev' ? lastTreeHash : id === 'tabDraw' ? '#/hromosvod' : '#/nastaveni') }, icon(ic));
   $('#app').append(
-    el('header', { class: 'topbar' }, el('h1', { id: 'topTitle' }, 'RevHelper'), el('div', { id: 'topActions' })),
+    el('header', { class: 'topbar' }, el('h1', { id: 'topTitle' }, 'Elektroinstalace'), el('div', { id: 'topActions' })),
     el('main', { class: 'views' },
       el('section', { id: 'shell', 'data-show': 'tree' },
         el('aside', { id: 'treePane', 'aria-label': 'Strom objektů' }, el('div', { id: 'treeScroll' })),
@@ -877,7 +877,7 @@ function buildShell() {
         el('div', { id: 'svodyPane', hidden: true })),
       el('section', { id: 'setView', hidden: true, 'aria-label': 'Nastavení' })),
     el('nav', { class: 'tabbar', 'aria-label': 'Hlavní navigace' },
-      tab('tabRev', 'outlet', 'Revize – strom objektů'), tab('tabDraw', 'flash', 'Hromosvod'), tab('tabSet', 'gear', 'Nastavení')));
+      tab('tabRev', 'outlet', 'Elektroinstalace'), tab('tabDraw', 'flash', 'Hromosvod'), tab('tabSet', 'gear', 'Nastavení')));
 }
 function wireDialogs() {
   $('#addForm').addEventListener('submit', submitAdd);
@@ -928,3 +928,11 @@ async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 init();
+
+/* úvodní obrazovka: vždy při spuštění, min. 500 ms, pak plynule zmizí */
+(function () {
+  const sp = document.getElementById('splash');
+  if (!sp) return;
+  document.getElementById('spVer').textContent = 'Verze ' + VERSION + ' (' + BUILD_DATE + ')';
+  setTimeout(() => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 450); }, 500);
+})();

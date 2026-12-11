@@ -18,6 +18,12 @@ try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') 
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash" aria-hidden="true">
+  <img src="icon-192.png" alt="" width="96" height="96">
+  <div class="sp-name">RevHelper</div>
+  <div class="sp-web">www.erp-servis.cz</div>
+  <div class="sp-ver" id="spVer"></div>
+</div>
 <div id="app"></div>
 
 <dialog id="dlgAdd" aria-labelledby="addTitle">
