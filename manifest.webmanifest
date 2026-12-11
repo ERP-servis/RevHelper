@@ -1,6 +1,6 @@
 {
-  "name": "Revizní deník",
-  "short_name": "Revize",
+  "name": "RevHelper",
+  "short_name": "RevHelper",
   "lang": "cs",
   "start_url": "./",
   "scope": "./",

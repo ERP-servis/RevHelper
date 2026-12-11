@@ -1,13 +1,15 @@
 'use strict';
-// Při každé změně souborů aplikace zvyš číslo verze.
+/* Service worker: síť má přednost, při výpadku se použije cache.
+   Při každé změně souborů zvyš CACHE a verzi v patičce Nastavení (app.js). */
 const CACHE = 'reviznik-v4';
-const FILES = [
-  './', 'index.html', 'style.css', 'app.js', 'draw.js', 'sw.js',
-  'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'
-];
+const FILES = ['index.html', 'style.css', 'app.js', 'draw.js', 'sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
@@ -18,13 +20,12 @@ self.addEventListener('activate', e => {
   );
 });
 
-// Síť má přednost, při výpadku se použije cache.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   if (new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req, { cache: 'no-cache' })
+    fetch(req)
       .then(res => {
         if (res && res.ok) {
           const copy = res.clone();
@@ -32,10 +33,6 @@ self.addEventListener('fetch', e => {
         }
         return res;
       })
-      .catch(() =>
-        caches.match(req, { ignoreSearch: true })
-          .then(r => r || caches.match('index.html'))
-          .then(r => r || caches.match('./'))
-      )
+      .catch(() => caches.match(req).then(hit => hit || caches.match('index.html')))
   );
 });

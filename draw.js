@@ -1,469 +1,346 @@
 'use strict';
-/* Karta „Kreslení“. Používá globály z app.js (el, icon, db, txDone) až za běhu. */
+/* RevHelper – karta Kreslení. Globální objekt Draw.
+   Používá globály z app.js (el, icon, db, txDone) až za běhu. */
 const Draw = (() => {
-  const COL = { brown: '#b0702d', blue: '#2f7fff', green: '#2fa84f', red: '#e5322d' };
-  const NAMES = { ink: 'černá/bílá', brown: 'hnědá', blue: 'modrá', green: 'zelená', red: 'červená' };
+  const COLORS = { brown: '#b0702d', blue: '#2f7fff', green: '#2fa84f', red: '#e5322d' };
+  const COLOR_NAMES = { ink: 'černá', brown: 'hnědá', blue: 'modrá', green: 'zelená', red: 'červená' };
   const WIDTHS = [2, 4, 8];
-  const TOOLS = ['pen', 'eraser', 'pan'];
+  const MIN_S = 0.1, MAX_S = 8;
 
-  let wrap, cv, ctx, hint;
-  const ui = { tools: {}, colors: {}, widths: {}, undo: null, redo: null, fit: null, clear: null };
-  let strokes = [], updatedAt = 0, undo = [], redo = [], cur = null;
-  let view = { s: 1, x: 0, y: 0 }, W = 0, H = 0, dpr = 1;
-  let colors = { line: '#e0e0e6', card: '#ffffff', ink: '#111111' };
-  let raf = 0, saveTimer = 0, needSave = false, shown = false, built = false;
-  const bboxes = new WeakMap();
+  let canvas, ctx, wrap, hint;
+  const btns = { tools: {}, colors: {}, widths: {}, undo: null, redo: null, fit: null, clear: null };
+  let strokes = [], updatedAt = 0, undo = [], redo = [];
+  let view = { s: 1, x: 0, y: 0 };
+  let prefs = { tool: 'pen', color: 'ink', width: 4 };
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem('drawPrefs')) || {}); } catch (e) {}
+  if (!['pen', 'erase', 'pan'].includes(prefs.tool)) prefs.tool = 'pen';
+  if (prefs.color !== 'ink' && !COLORS[prefs.color]) prefs.color = 'ink';
+  if (!WIDTHS.includes(prefs.width)) prefs.width = 4;
 
-  // pointer stav
-  const pts = new Map();
-  let mode = 'none', activeId = null, lastS = null, locked = false, gest = null;
-  let eraseBase = null, erased = false, rect = null;
+  let W = 0, H = 0, dpr = 1, raf = 0, needFit = false, visible = false;
+  let dirty = false, saveTimer = null;
+  let inkColor = '#111', gridColor = '#e0e0e6';
+  const ptrs = new Map();
+  let mode = null, cur = null, eraseBase = null, lock = false, gest = null, panLast = null, lastS = null, lastErase = null;
 
-  const prefs = (() => {
-    let o = {};
-    try { o = JSON.parse(localStorage.getItem('drawPrefs') || '{}') || {}; } catch (e) { o = {}; }
-    return {
-      tool: TOOLS.includes(o.tool) ? o.tool : 'pen',
-      color: (o.color === 'ink' || COL[o.color]) ? o.color : 'ink',
-      width: WIDTHS.includes(o.width) ? o.width : 4
-    };
-  })();
-  function savePrefs() { try { localStorage.setItem('drawPrefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } }
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const strokeColor = c => (c === 'ink' ? inkColor : (COLORS[c] || inkColor));
 
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const r1 = v => Math.round(v * 10) / 10;
+  /* ---------- sestavení ---------- */
+  function build(container) {
+    const tb = el('div', { class: 'dtools', role: 'toolbar', 'aria-label': 'Nástroje kreslení' });
+    const grp = (...k) => el('div', { class: 'dgrp' }, ...k);
+    const tool = (t, label, ic) => (btns.tools[t] = el('button', { type: 'button', class: 'dbtn', 'aria-label': label, title: label, 'aria-pressed': 'false', onclick: () => setTool(t) }, icon(ic)));
+    tb.append(grp(tool('pen', 'Pero', 'pen'), tool('erase', 'Guma (maže celé čáry)', 'eraser'), tool('pan', 'Posun plátna', 'move')));
+    const cg = grp();
+    ['ink', 'brown', 'blue', 'green', 'red'].forEach(c => {
+      const dot = el('span', { class: 'dot', style: 'color:' + (c === 'ink' ? 'var(--text)' : COLORS[c]) });
+      const b = el('button', { type: 'button', class: 'dbtn sw', 'aria-label': 'Barva: ' + COLOR_NAMES[c], title: 'Barva: ' + COLOR_NAMES[c], 'aria-pressed': 'false', onclick: () => setColor(c) }, dot);
+      btns.colors[c] = b; cg.append(b);
+    });
+    tb.append(cg);
+    const wg = grp();
+    WIDTHS.forEach(w => {
+      const dot = el('span', { class: 'dot', style: `width:${w + 4}px;height:${w + 4}px` });
+      const b = el('button', { type: 'button', class: 'dbtn', 'aria-label': 'Tloušťka: ' + w, title: 'Tloušťka: ' + w, 'aria-pressed': 'false', onclick: () => setWidth(w) }, dot);
+      btns.widths[w] = b; wg.append(b);
+    });
+    tb.append(wg);
+    const act = (label, ic, fn) => el('button', { type: 'button', class: 'dbtn', 'aria-label': label, title: label, onclick: fn }, icon(ic));
+    btns.undo = act('Zpět', 'undo', doUndo);
+    btns.redo = act('Znovu', 'redo', doRedo);
+    btns.fit = act('Zobrazit celý náčrt', 'fit', () => fit());
+    btns.clear = act('Smazat celý náčrt', 'trash', clearAll);
+    tb.append(grp(btns.undo, btns.redo, btns.fit, btns.clear));
 
-  /* ---------- pomocné ---------- */
-  function readColors() {
-    if (!wrap) return;
-    const cs = getComputedStyle(wrap);
-    colors.line = cs.getPropertyValue('--line').trim() || colors.line;
-    colors.card = cs.getPropertyValue('--card').trim() || colors.card;
-    colors.ink = cs.color || colors.ink;
-  }
-  function strokeColor(c) { return c === 'ink' ? colors.ink : (COL[c] || colors.ink); }
+    canvas = el('canvas', { 'aria-label': 'Plátno pro náčrt' });
+    hint = el('div', { class: 'dhint' }, el('p', null, 'Kresli myší, prstem nebo perem.'), el('p', null, 'Dva prsty = posun a přiblížení (na PC kolečko myši a pravé tlačítko).'));
+    wrap = el('div', { class: 'dwrap' }, canvas, hint);
+    container.append(tb, wrap);
+    ctx = canvas.getContext('2d');
 
-  function bbox(st) {
-    let b = bboxes.get(st);
-    if (b) return b;
-    const p = st.p;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < p.length; i += 2) {
-      if (p[i] < x0) x0 = p[i]; if (p[i] > x1) x1 = p[i];
-      if (p[i + 1] < y0) y0 = p[i + 1]; if (p[i + 1] > y1) y1 = p[i + 1];
-    }
-    const h = st.w / 2;
-    b = [x0 - h, y0 - h, x1 + h, y1 + h];
-    bboxes.set(st, b);
-    return b;
-  }
-
-  function normalize(list) {
-    const out = [];
-    for (const s of list || []) {
-      if (!s || !Array.isArray(s.p) || s.p.length < 2 || s.p.length % 2) continue;
-      if (!s.p.every(Number.isFinite)) continue;
-      out.push({ c: (s.c === 'ink' || COL[s.c]) ? s.c : 'ink', w: Number(s.w) > 0 ? Number(s.w) : 4, p: s.p.slice() });
-    }
-    return out;
-  }
-
-  /* ---------- vykreslování ---------- */
-  function requestRender() { if (!raf) raf = requestAnimationFrame(render); }
-
-  function drawStroke(st) {
-    const p = st.p, n = p.length >> 1;
-    ctx.lineWidth = st.w;
-    const col = strokeColor(st.c);
-    ctx.strokeStyle = col; ctx.fillStyle = col;
-    if (n === 1) {
-      ctx.beginPath(); ctx.arc(p[0], p[1], st.w / 2, 0, Math.PI * 2); ctx.fill();
-      return;
-    }
-    ctx.beginPath();
-    ctx.moveTo(p[0], p[1]);
-    if (n === 2) {
-      ctx.lineTo(p[2], p[3]);
-    } else {
-      for (let i = 1; i < n - 1; i++) {
-        const mx = (p[2 * i] + p[2 * i + 2]) / 2, my = (p[2 * i + 1] + p[2 * i + 3]) / 2;
-        ctx.quadraticCurveTo(p[2 * i], p[2 * i + 1], mx, my);
-      }
-      ctx.lineTo(p[2 * n - 2], p[2 * n - 1]);
-    }
-    ctx.stroke();
+    new ResizeObserver(() => resize()).observe(wrap);
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onUp);
+    canvas.addEventListener('lostpointercapture', e => { if (ptrs.has(e.pointerId) && e.pointerType === 'touch') onUp(e); });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const p = pos(e);
+      zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
+    }, { passive: false });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('gesturestart', e => e.preventDefault());
+    canvas.addEventListener('gesturechange', e => e.preventDefault());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+    addEventListener('pagehide', saveNow);
+    refreshBtns();
   }
 
-  function render() {
-    raf = 0;
-    if (!ctx || !W || !H) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = colors.card;
-    ctx.fillRect(0, 0, W, H);
-    // tečková mřížka
-    let g = 40;
-    while (g * view.s < 14) g *= 5;
-    const step = g * view.s;
-    const x0 = ((view.x % step) + step) % step, y0 = ((view.y % step) + step) % step;
-    ctx.fillStyle = colors.line;
-    for (let x = x0; x < W; x += step) for (let y = y0; y < H; y += step) ctx.fillRect(x - 1, y - 1, 2, 2);
-    // čáry
-    ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.x, dpr * view.y);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const vx0 = -view.x / view.s, vy0 = -view.y / view.s, vx1 = (W - view.x) / view.s, vy1 = (H - view.y) / view.s;
-    const vis = st => { const b = bbox(st); return !(b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1); };
-    for (const st of strokes) if (vis(st)) drawStroke(st);
-    if (cur) drawStroke(cur);
-    hint.hidden = strokes.length > 0 || !!cur;
-  }
-
-  function resize() {
-    if (!wrap) return;
-    const w = wrap.clientWidth, h = wrap.clientHeight;
-    dpr = window.devicePixelRatio || 1;
-    if (!w || !h) { W = 0; H = 0; return; }
-    if (w !== W || h !== H || cv.width !== Math.round(w * dpr)) {
-      W = w; H = h;
-      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-    }
-    requestRender();
-  }
-
-  function fit() {
-    if (!W) return;
-    if (!strokes.length) { view = { s: 1, x: W / 2, y: H / 2 }; requestRender(); return; }
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const st of strokes) {
-      const b = bbox(st);
-      x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
-    }
-    const pad = 40;
-    const bw = Math.max(x1 - x0, 1), bh = Math.max(y1 - y0, 1);
-    const s = clamp(Math.min((W - 2 * pad) / bw, (H - 2 * pad) / bh), 0.1, 3);
-    view.s = s;
-    view.x = W / 2 - ((x0 + x1) / 2) * s;
-    view.y = H / 2 - ((y0 + y1) / 2) * s;
-    requestRender();
+  /* ---------- předvolby a tlačítka ---------- */
+  function savePrefs() { try { localStorage.setItem('drawPrefs', JSON.stringify(prefs)); } catch (e) {} }
+  function setTool(t) { prefs.tool = t; savePrefs(); refreshBtns(); }
+  function setColor(c) { prefs.color = c; prefs.tool = 'pen'; savePrefs(); refreshBtns(); }
+  function setWidth(w) { prefs.width = w; prefs.tool = 'pen'; savePrefs(); refreshBtns(); }
+  function refreshBtns() {
+    if (!btns.undo) return;
+    for (const t in btns.tools) btns.tools[t].setAttribute('aria-pressed', String(prefs.tool === t));
+    for (const c in btns.colors) btns.colors[c].setAttribute('aria-pressed', String(prefs.color === c));
+    for (const w in btns.widths) btns.widths[w].setAttribute('aria-pressed', String(prefs.width === +w));
+    btns.undo.disabled = !undo.length;
+    btns.redo.disabled = !redo.length;
+    btns.fit.disabled = !strokes.length;
+    btns.clear.disabled = !strokes.length;
+    if (hint) hint.hidden = strokes.length > 0 || !!cur;
   }
 
   /* ---------- historie a ukládání ---------- */
-  function pushHistory() {
-    undo.push(strokes);
-    if (undo.length > 100) undo.shift();
-    redo = [];
+  function changed() {
+    updatedAt = Date.now(); dirty = true;
+    clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600);
+    refreshBtns(); schedule();
   }
-  function touch() {
-    updatedAt = Date.now();
-    needSave = true;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveNow, 600);
-    updateUI();
-    requestRender();
+  function commit(next) {
+    undo.push(strokes); if (undo.length > 100) undo.shift();
+    redo = []; strokes = next; changed();
   }
+  function doUndo() { if (!undo.length) return; redo.push(strokes); strokes = undo.pop(); changed(); }
+  function doRedo() { if (!redo.length) return; undo.push(strokes); strokes = redo.pop(); changed(); }
+  function clearAll() {
+    if (!strokes.length) return;
+    if (!confirm('Smazat celý náčrt? Jde vrátit tlačítkem Zpět.')) return;
+    commit([]);
+  }
+  function data() { return { id: 'main', strokes, updatedAt }; }
   function saveNow() {
-    clearTimeout(saveTimer);
-    if (!needSave || typeof db === 'undefined' || !db) return Promise.resolve();
-    needSave = false;
+    clearTimeout(saveTimer); saveTimer = null;
+    if (!dirty || typeof db === 'undefined' || !db) return;
+    dirty = false;
     try {
       const tx = db.transaction('drawings', 'readwrite');
       tx.objectStore('drawings').put(data());
-      return txDone(tx).catch(() => { needSave = true; });
-    } catch (e) { needSave = true; return Promise.resolve(); }
+      txDone(tx).catch(() => { dirty = true; });
+    } catch (e) { dirty = true; }
   }
-  function data() { return { id: 'main', strokes, updatedAt }; }
-
-  function doUndo() {
-    if (!undo.length) return;
-    redo.push(strokes); strokes = undo.pop(); touch();
+  function load(rec) {
+    strokes = rec && Array.isArray(rec.strokes) ? rec.strokes : [];
+    updatedAt = rec && rec.updatedAt ? rec.updatedAt : 0;
+    undo = []; redo = []; cur = null; dirty = false;
+    needFit = strokes.length > 0;
+    if (visible && W) { if (needFit) { needFit = false; fit(); } }
+    refreshBtns(); schedule();
   }
-  function doRedo() {
-    if (!redo.length) return;
-    undo.push(strokes); strokes = redo.pop(); touch();
-  }
-  function doClear() {
-    if (!strokes.length) return;
-    if (!confirm('Smazat celý náčrt? Jde vrátit tlačítkem Zpět.')) return;
-    pushHistory(); strokes = []; touch();
-  }
-
-  /* ---------- vstup ---------- */
-  function pos(e) {
-    const r = rect || cv.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  }
-  const toWorld = p => [r1((p.x - view.x) / view.s), r1((p.y - view.y) / view.s)];
-
-  function segDist2(px, py, ax, ay, bx, by) {
-    const dx = bx - ax, dy = by - ay;
-    const l2 = dx * dx + dy * dy;
-    let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
-    t = clamp(t, 0, 1);
-    const cx = ax + t * dx - px, cy = ay + t * dy - py;
-    return cx * cx + cy * cy;
-  }
-  function hitStroke(st, wx, wy, r) {
-    const b = bbox(st);
-    if (wx < b[0] - r || wx > b[2] + r || wy < b[1] - r || wy > b[3] + r) return false;
-    const rr = r + st.w / 2, lim = rr * rr, p = st.p, n = p.length >> 1;
-    if (n === 1) return segDist2(wx, wy, p[0], p[1], p[0], p[1]) <= lim;
-    for (let i = 0; i < n - 1; i++) {
-      if (segDist2(wx, wy, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]) <= lim) return true;
+  function mergeFrom(rec) {
+    if (rec && Array.isArray(rec.strokes) && (rec.updatedAt || 0) > updatedAt) {
+      load(rec); dirty = true; saveNow();
+      return true;
     }
     return false;
   }
-  function eraseAt(sp) {
-    const [wx, wy] = [(sp.x - view.x) / view.s, (sp.y - view.y) / view.s];
-    const r = 14 / view.s;
-    let any = false;
-    const keep = [];
-    for (const st of strokes) { if (hitStroke(st, wx, wy, r)) any = true; else keep.push(st); }
-    if (any) { strokes = keep; erased = true; requestRender(); }
+
+  /* ---------- zobrazení ---------- */
+  function refreshColors() {
+    if (!canvas) return;
+    const cs = getComputedStyle(canvas);
+    inkColor = cs.color || '#111';
+    gridColor = cs.getPropertyValue('--line').trim() || '#e0e0e6';
   }
-  function eraseMove(p) {
-    const a = lastS || p;
-    const d = Math.hypot(p.x - a.x, p.y - a.y);
-    const n = Math.max(1, Math.ceil(d / 6));
-    for (let i = 1; i <= n; i++) eraseAt({ x: a.x + (p.x - a.x) * i / n, y: a.y + (p.y - a.y) * i / n });
-    lastS = p;
+  function resize() {
+    if (!wrap) return;
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (!w || !h) return;
+    dpr = window.devicePixelRatio || 1;
+    W = w; H = h;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    schedule();
   }
-  function commitErase() {
-    if (erased && eraseBase) {
-      undo.push(eraseBase);
-      if (undo.length > 100) undo.shift();
-      redo = [];
-      touch();
+  function show() {
+    visible = true;
+    refreshColors(); resize();
+    if (needFit && W) { needFit = false; fit(); }
+    schedule();
+  }
+  function hide() { visible = false; }
+  function redraw() { refreshColors(); schedule(); }
+  function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+
+  function pathFor(p, s, ox, oy) {
+    const n = p.length / 2;
+    ctx.beginPath();
+    ctx.moveTo(p[0] * s + ox, p[1] * s + oy);
+    if (n === 2) { ctx.lineTo(p[2] * s + ox, p[3] * s + oy); return; }
+    for (let i = 1; i < n - 1; i++) {
+      const cx = p[i * 2] * s + ox, cy = p[i * 2 + 1] * s + oy;
+      const mx = (cx + (p[i * 2 + 2] * s + ox)) / 2, my = (cy + (p[i * 2 + 3] * s + oy)) / 2;
+      ctx.quadraticCurveTo(cx, cy, mx, my);
     }
-    erased = false; eraseBase = null;
+    ctx.lineTo(p[(n - 1) * 2] * s + ox, p[(n - 1) * 2 + 1] * s + oy);
   }
-  function commitCur() {
-    if (cur && cur.p.length >= 2) {
-      pushHistory();
-      strokes = strokes.concat([cur]);
-      cur = null;
-      touch();
-    } else cur = null;
+  function drawStroke(st) {
+    const s = view.s, lw = Math.max(1, st.w * s);
+    ctx.strokeStyle = ctx.fillStyle = strokeColor(st.c);
+    if (st.p.length < 4) {
+      ctx.beginPath(); ctx.arc(st.p[0] * s + view.x, st.p[1] * s + view.y, lw / 2, 0, Math.PI * 2); ctx.fill();
+      return;
+    }
+    ctx.lineWidth = lw;
+    pathFor(st.p, s, view.x, view.y);
+    ctx.stroke();
   }
-  function abortCurrent() {
-    if (mode === 'draw') cur = null;
-    else if (mode === 'erase') commitErase();
-    mode = 'none'; activeId = null;
+  function render() {
+    if (!ctx || !W) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    // tečková mřížka
+    let sp = 40 * view.s, step = 40;
+    while (sp < 12) { sp *= 5; step *= 5; }
+    ctx.fillStyle = gridColor;
+    const x0 = ((view.x % sp) + sp) % sp, y0 = ((view.y % sp) + sp) % sp;
+    for (let x = x0; x < W; x += sp) for (let y = y0; y < H; y += sp) ctx.fillRect(x - 1, y - 1, 2, 2);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const st of strokes) drawStroke(st);
+    if (cur) drawStroke(cur);
   }
-  function firstTwo() { return Array.from(pts.values()).slice(0, 2); }
-  function beginGesture() {
-    if (pts.size < 2) return;
-    const [a, b] = firstTwo();
-    gest = {
-      cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2,
-      d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), view: { ...view }
-    };
+
+  /* ---------- pohled ---------- */
+  function zoomAt(cx, cy, k) {
+    const ns = clamp(view.s * k, MIN_S, MAX_S), r = ns / view.s;
+    view.x = cx - (cx - view.x) * r; view.y = cy - (cy - view.y) * r; view.s = ns;
+    schedule();
   }
-  function updateGesture() {
-    if (!gest || pts.size < 2) return;
-    const [a, b] = firstTwo();
-    const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
-    const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-    const ns = clamp(gest.view.s * d / gest.d, 0.1, 8);
-    const wx = (gest.cx - gest.view.x) / gest.view.s, wy = (gest.cy - gest.view.y) / gest.view.s;
-    view.s = ns; view.x = cx - wx * ns; view.y = cy - wy * ns;
-    requestRender();
+  function fit() {
+    if (!strokes.length || !W) return;
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const st of strokes) {
+      const h = st.w / 2;
+      for (let i = 0; i < st.p.length; i += 2) {
+        a = Math.min(a, st.p[i] - h); c = Math.max(c, st.p[i] + h);
+        b = Math.min(b, st.p[i + 1] - h); d = Math.max(d, st.p[i + 1] + h);
+      }
+    }
+    const pad = 40, bw = Math.max(c - a, 1), bh = Math.max(d - b, 1);
+    const s = clamp(Math.min((W - 2 * pad) / bw, (H - 2 * pad) / bh, 3), MIN_S, MAX_S);
+    view.s = s; view.x = W / 2 - ((a + c) / 2) * s; view.y = H / 2 - ((b + d) / 2) * s;
+    schedule();
   }
-  function zoomAt(sx, sy, ns) {
-    ns = clamp(ns, 0.1, 8);
-    const wx = (sx - view.x) / view.s, wy = (sy - view.y) / view.s;
-    view.s = ns; view.x = sx - wx * ns; view.y = sy - wy * ns;
-    requestRender();
-  }
-  function addPoint(p) {
-    if (!cur) return;
-    if (lastS && Math.hypot(p.x - lastS.x, p.y - lastS.y) < 0.6) return;
-    lastS = p;
-    const w = toWorld(p);
-    cur.p.push(w[0], w[1]);
-    requestRender();
-  }
+
+  /* ---------- vstup ---------- */
+  function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  const toWorld = (x, y) => [Math.round((x - view.x) / view.s * 10) / 10, Math.round((y - view.y) / view.s * 10) / 10];
 
   function onDown(e) {
-    rect = cv.getBoundingClientRect();
-    if (e.pointerType === 'mouse') {
-      if (e.button === 1 || e.button === 2) {
-        e.preventDefault();
-        try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-        abortCurrent();
-        mode = 'mpan'; activeId = e.pointerId; lastS = pos(e);
-        return;
-      }
-      if (e.button !== 0) return;
-    }
-    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    pts.set(e.pointerId, pos(e));
-    if (pts.size >= 2) {
-      if (pts.size === 2 || mode !== 'gesture') {
-        abortCurrent();
-        mode = 'gesture'; locked = true;
-        beginGesture();
-      }
-      requestRender();
-      return;
-    }
-    if (locked) return;
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     const p = pos(e);
-    activeId = e.pointerId; lastS = p;
-    if (prefs.tool === 'pen') {
-      mode = 'draw';
-      const w = toWorld(p);
-      cur = { c: prefs.color, w: prefs.width, p: [w[0], w[1]] };
-    } else if (prefs.tool === 'eraser') {
-      mode = 'erase'; eraseBase = strokes; erased = false;
-      eraseAt(p);
-    } else {
-      mode = 'pan';
-    }
-    requestRender();
+    const rec = { x: p.x, y: p.y, pan: e.pointerType === 'mouse' && e.button !== 0 };
+    ptrs.set(e.pointerId, rec);
+    if (lock) { if (ptrs.size === 2) startGesture(); return; }
+    if (ptrs.size >= 2) { cancelAction(); lock = true; startGesture(); return; }
+    startAction(rec);
   }
-
-  function onMove(e) {
-    if (mode === 'mpan' && e.pointerId === activeId) {
-      const p = pos(e);
-      view.x += p.x - lastS.x; view.y += p.y - lastS.y; lastS = p;
-      requestRender();
-      return;
-    }
-    if (!pts.has(e.pointerId)) return;
-    const p = pos(e);
-    if (mode === 'gesture') { pts.set(e.pointerId, p); updateGesture(); return; }
-    pts.set(e.pointerId, p);
-    if (e.pointerId !== activeId) return;
-    if (mode === 'draw') {
-      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-      for (const ev of (evs.length ? evs : [e])) addPoint(pos(ev));
+  function startGesture() {
+    const [a, b] = [...ptrs.values()];
+    gest = { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+  function cancelAction() {
+    if (mode === 'pen') cur = null;
+    else if (mode === 'erase') endErase();
+    mode = null; panLast = null; refreshBtns(); schedule();
+  }
+  function startAction(rec) {
+    mode = rec.pan ? 'pan' : prefs.tool;
+    if (mode === 'pen') {
+      cur = { c: prefs.color, w: prefs.width, p: toWorld(rec.x, rec.y) };
+      lastS = { x: rec.x, y: rec.y };
+      refreshBtns(); schedule();
     } else if (mode === 'erase') {
-      eraseMove(p);
-    } else if (mode === 'pan') {
-      view.x += p.x - lastS.x; view.y += p.y - lastS.y; lastS = p;
-      requestRender();
+      eraseBase = strokes; lastErase = null;
+      eraseTo(rec.x, rec.y);
+    } else {
+      panLast = { x: rec.x, y: rec.y };
     }
   }
-
-  function onUp(e, cancel) {
-    if (mode === 'mpan' && e.pointerId === activeId) { mode = 'none'; activeId = null; return; }
-    if (!pts.delete(e.pointerId)) return;
-    if (e.pointerId === activeId) {
-      if (mode === 'draw') { if (cancel) cur = null; else commitCur(); }
-      else if (mode === 'erase') commitErase();
-      mode = 'none'; activeId = null;
+  function onMove(e) {
+    const rec = ptrs.get(e.pointerId);
+    if (!rec) return;
+    if (lock) {
+      const p = pos(e); rec.x = p.x; rec.y = p.y;
+      if (ptrs.size === 2 && gest) {
+        const [a, b] = [...ptrs.values()];
+        const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, d = Math.hypot(a.x - b.x, a.y - b.y);
+        view.x += cx - gest.cx; view.y += cy - gest.cy;
+        if (gest.d > 0 && d > 0) {
+          const ns = clamp(view.s * d / gest.d, MIN_S, MAX_S), r = ns / view.s;
+          view.x = cx - (cx - view.x) * r; view.y = cy - (cy - view.y) * r; view.s = ns;
+        }
+        gest = { cx, cy, d };
+        schedule();
+      }
+      return;
     }
-    if (pts.size === 0) { mode = 'none'; locked = false; activeId = null; gest = null; }
-    requestRender();
-  }
-
-  /* ---------- panel nástrojů ---------- */
-  function updateUI() {
-    if (!built) return;
-    for (const t of TOOLS) ui.tools[t].setAttribute('aria-pressed', String(prefs.tool === t));
-    for (const c in ui.colors) ui.colors[c].setAttribute('aria-pressed', String(prefs.color === c));
-    for (const w of WIDTHS) ui.widths[w].setAttribute('aria-pressed', String(prefs.width === w));
-    ui.undo.disabled = !undo.length;
-    ui.redo.disabled = !redo.length;
-    ui.fit.disabled = !strokes.length;
-    ui.clear.disabled = !strokes.length;
-  }
-  function setTool(t) { prefs.tool = t; savePrefs(); updateUI(); }
-
-  function btn(label, iconName, onclick, extra) {
-    return el('button', { class: 'btn icon-only' + (extra ? ' ' + extra : ''), type: 'button', 'aria-label': label, title: label, onclick }, icon(iconName));
-  }
-
-  function build(container) {
-    const toolNames = { pen: ['Pero', 'pen'], eraser: ['Guma (maže celé čáry)', 'eraser'], pan: ['Posun plátna', 'move'] };
-    const gTools = el('div', { class: 'dgroup', role: 'group', 'aria-label': 'Nástroje' });
-    for (const t of TOOLS) {
-      ui.tools[t] = btn(toolNames[t][0], toolNames[t][1], () => setTool(t));
-      gTools.append(ui.tools[t]);
+    const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+    for (const ev of (evs.length ? evs : [e])) {
+      const p = pos(ev); rec.x = p.x; rec.y = p.y;
+      if (mode === 'pen' && cur) {
+        if (Math.hypot(p.x - lastS.x, p.y - lastS.y) >= 0.6) { const w = toWorld(p.x, p.y); cur.p.push(w[0], w[1]); lastS = { x: p.x, y: p.y }; schedule(); }
+      } else if (mode === 'erase') {
+        eraseTo(p.x, p.y);
+      } else if (mode === 'pan' && panLast) {
+        view.x += p.x - panLast.x; view.y += p.y - panLast.y; panLast = { x: p.x, y: p.y }; schedule();
+      }
     }
-    const gColors = el('div', { class: 'dgroup', role: 'group', 'aria-label': 'Barvy' });
-    for (const c of ['ink', 'brown', 'blue', 'green', 'red']) {
-      const b = el('button', { class: 'swatch', type: 'button', 'data-c': c, 'aria-label': 'Barva: ' + NAMES[c], title: 'Barva: ' + NAMES[c] });
-      if (COL[c]) b.style.setProperty('--sw', COL[c]);
-      b.addEventListener('click', () => { prefs.color = c; if (prefs.tool !== 'pen') prefs.tool = 'pen'; savePrefs(); updateUI(); });
-      ui.colors[c] = b; gColors.append(b);
+  }
+  function onUp(e) {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (!lock && mode) {
+      if (mode === 'pen' && cur) {
+        if (e.type !== 'pointercancel') { const st = cur; cur = null; commit(strokes.concat([st])); } else cur = null;
+      } else if (mode === 'erase') endErase();
+      mode = null; panLast = null;
+      refreshBtns(); schedule();
     }
-    const gWidths = el('div', { class: 'dgroup', role: 'group', 'aria-label': 'Tloušťka' });
-    for (const w of WIDTHS) {
-      const dot = el('span', { class: 'wdot' });
-      const sz = { 2: 4, 4: 8, 8: 14 }[w];
-      dot.style.width = dot.style.height = sz + 'px';
-      const b = el('button', { class: 'btn icon-only', type: 'button', 'aria-label': 'Tloušťka ' + w, title: 'Tloušťka ' + w }, dot);
-      b.addEventListener('click', () => { prefs.width = w; if (prefs.tool !== 'pen') prefs.tool = 'pen'; savePrefs(); updateUI(); });
-      ui.widths[w] = b; gWidths.append(b);
+    if (ptrs.size < 2) gest = null;
+    if (ptrs.size === 0) { lock = false; gest = null; }
+  }
+
+  /* ---------- guma: maže celé čáry ---------- */
+  function distSeg(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+    t = clamp(t, 0, 1);
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+  function hits(st, wx, wy, r) {
+    const p = st.p, lim = r + st.w / 2;
+    if (p.length < 4) return Math.hypot(wx - p[0], wy - p[1]) <= lim;
+    for (let i = 0; i + 3 < p.length; i += 2) if (distSeg(wx, wy, p[i], p[i + 1], p[i + 2], p[i + 3]) <= lim) return true;
+    return false;
+  }
+  function eraseTo(x, y) {
+    const r = 14 / view.s;
+    const pts = [];
+    if (lastErase) {
+      const dist = Math.hypot(x - lastErase.x, y - lastErase.y), n = Math.max(1, Math.ceil(dist / 6));
+      for (let i = 1; i <= n; i++) pts.push({ x: lastErase.x + (x - lastErase.x) * i / n, y: lastErase.y + (y - lastErase.y) * i / n });
+    } else pts.push({ x, y });
+    lastErase = { x, y };
+    let next = strokes;
+    for (const q of pts) {
+      const w = [(q.x - view.x) / view.s, (q.y - view.y) / view.s];
+      const keep = next.filter(st => !hits(st, w[0], w[1], r));
+      if (keep.length !== next.length) next = keep;
     }
-    ui.undo = btn('Zpět', 'undo', doUndo);
-    ui.redo = btn('Znovu', 'redo', doRedo);
-    ui.fit = btn('Zobrazit celý náčrt', 'fit', fit);
-    ui.clear = btn('Smazat celý náčrt', 'trash', doClear, 'danger');
-    const gAct = el('div', { class: 'dgroup', role: 'group', 'aria-label': 'Akce' }, ui.undo, ui.redo, ui.fit, ui.clear);
-
-    cv = el('canvas', { 'aria-label': 'Plátno pro náčrt obvodu', role: 'img' });
-    hint = el('div', { class: 'dhint' },
-      el('p', { text: 'Kresli myší, prstem nebo perem.' }),
-      el('p', { text: 'Dva prsty = posun a přiblížení (na PC kolečko myši a pravé tlačítko).' }));
-    wrap = el('div', { class: 'dwrap' }, cv, hint);
-    container.replaceChildren(el('div', { class: 'dtools' }, gTools, gColors, gWidths, gAct), wrap);
-    ctx = cv.getContext('2d');
-    built = true;
-
-    cv.addEventListener('pointerdown', onDown);
-    cv.addEventListener('pointermove', onMove);
-    cv.addEventListener('pointerup', e => onUp(e, false));
-    cv.addEventListener('pointercancel', e => onUp(e, true));
-    cv.addEventListener('wheel', e => {
-      e.preventDefault();
-      const r = cv.getBoundingClientRect();
-      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      zoomAt(e.clientX - r.left, e.clientY - r.top, view.s * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
-    }, { passive: false });
-    cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('gesturestart', e => e.preventDefault());
-    cv.addEventListener('gesturechange', e => e.preventDefault());
-
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { resize(); }).observe(wrap);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
-    window.addEventListener('pagehide', saveNow);
-    readColors();
-    updateUI();
+    if (next !== strokes) { strokes = next; schedule(); }
   }
-
-  function show() {
-    if (!built) return;
-    readColors();
-    resize();
-    if (!shown && W) { shown = true; fit(); }
-    updateUI();
-    requestRender();
-  }
-
-  function load(record) {
-    strokes = []; updatedAt = 0; undo = []; redo = []; cur = null;
-    if (record && Array.isArray(record.strokes)) {
-      strokes = normalize(record.strokes);
-      updatedAt = Number(record.updatedAt) || 0;
+  function endErase() {
+    if (eraseBase && strokes !== eraseBase) {
+      undo.push(eraseBase); if (undo.length > 100) undo.shift();
+      redo = []; changed();
     }
-    if (shown) fit();
-    updateUI(); requestRender();
+    eraseBase = null; lastErase = null;
   }
 
-  /** Nahradí náčrt jen když je záznam novější. Vrací true, pokud byl nahrazen. */
-  function mergeFrom(record) {
-    if (!record || !Array.isArray(record.strokes)) return false;
-    const ts = Number(record.updatedAt) || 0;
-    if (ts <= updatedAt) return false;
-    strokes = normalize(record.strokes); updatedAt = ts; undo = []; redo = []; cur = null;
-    needSave = true; saveNow();
-    if (shown) fit();
-    updateUI(); requestRender();
-    return true;
-  }
-
-  function redraw() { readColors(); requestRender(); }
-
-  return { build, show, load, data, mergeFrom, redraw };
+  return { build, show, hide, load, data, mergeFrom, redraw };
 })();

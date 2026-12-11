@@ -1,7 +1,7 @@
 'use strict';
-/* Revizní deník – hlavní logika */
+/* RevHelper – logika aplikace: databáze, strom, detail, nastavení, záloha, navigace. */
 
-/* ================= Ikony ================= */
+/* ---------- ikony ---------- */
 const S = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
 const ICONS = {
   building: S+'<path d="M4 21V8l8-5 8 5v13"/><path d="M2.5 21h19"/><path d="M9.5 21v-5.5h5V21"/><path d="M9 10.5h.01M15 10.5h.01"/></svg>',
@@ -23,1069 +23,768 @@ const ICONS = {
   redo:     S+'<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
   fit:      S+'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
 };
-
-const $ = id => document.getElementById(id);
-
-/** Vlastní statické SVG ikony – jediné místo, kde se používá innerHTML. */
 function icon(name, cls) {
   const s = document.createElement('span');
   s.className = 'ic' + (cls ? ' ' + cls : '');
   s.setAttribute('aria-hidden', 'true');
-  s.innerHTML = ICONS[name] || '';
+  s.innerHTML = ICONS[name]; // statické SVG, žádná uživatelská data
   return s;
 }
 
-function addKids(n, kids) {
-  for (const k of kids) {
-    if (k == null || k === false) continue;
-    if (Array.isArray(k)) addKids(n, k);
-    else n.append(k.nodeType ? k : document.createTextNode(String(k)));
-  }
-}
+/* ---------- pomocné funkce ---------- */
+const $ = (sel, root) => (root || document).querySelector(sel);
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
-  if (attrs) {
-    for (const k in attrs) {
-      const v = attrs[k];
-      if (v == null || v === false) continue;
-      if (k === 'class') n.className = v;
-      else if (k === 'text') n.textContent = v;
-      else if (k === 'value') n.value = v;
-      else if (k.slice(0, 2) === 'on' && typeof v === 'function') n.addEventListener(k.slice(2), v);
-      else n.setAttribute(k, v === true ? '' : String(v));
-    }
+  if (attrs) for (const k in attrs) {
+    const v = attrs[k];
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k === 'value') { if (tag === 'input' && attrs.type === 'radio') n.setAttribute('value', v); else n.value = v; }
+    else if (k === 'checked') n.checked = true;
+    else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? '' : v);
   }
-  addKids(n, kids);
+  (function add(list) {
+    for (const c of list) {
+      if (c === null || c === undefined || c === false) continue;
+      if (Array.isArray(c)) add(c);
+      else n.append(c.nodeType ? c : document.createTextNode(String(c)));
+    }
+  })(kids);
   return n;
 }
+const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' });
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
+const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
+const wide = () => matchMedia('(min-width: 800px)').matches;
+const VERSION = 4;
 
-function uuid() {
-  if (window.crypto && crypto.randomUUID) { try { return crypto.randomUUID(); } catch (e) { /* fallthrough */ } }
-  const b = new Uint8Array(16);
-  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b);
-  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
-  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
-  const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
-
-function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
-
-/* ================= Databáze ================= */
+/* ---------- IndexedDB ---------- */
 let db = null;
-
-function openDb() {
-  return new Promise((resolve, reject) => {
-    if (!window.indexedDB) { reject(new Error('IndexedDB není k dispozici')); return; }
+function txDone(tx) {
+  return new Promise((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error || new Error('Transakce byla přerušena.'));
+  });
+}
+const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+function openDB() {
+  return new Promise((res, rej) => {
     const r = indexedDB.open('reviznik-db', 2);
     r.onupgradeneeded = () => {
-      const d = r.result;
+      const d = r.result, tx = r.transaction;
       if (!d.objectStoreNames.contains('nodes')) d.createObjectStore('nodes', { keyPath: 'id' });
-      if (!d.objectStoreNames.contains('photos')) {
-        d.createObjectStore('photos', { keyPath: 'id' }).createIndex('nodeId', 'nodeId');
-      } else {
-        const ps = r.transaction.objectStore('photos');
-        if (!ps.indexNames.contains('nodeId')) ps.createIndex('nodeId', 'nodeId');
-      }
+      const ps = d.objectStoreNames.contains('photos') ? tx.objectStore('photos') : d.createObjectStore('photos', { keyPath: 'id' });
+      if (!ps.indexNames.contains('nodeId')) ps.createIndex('nodeId', 'nodeId');
       if (!d.objectStoreNames.contains('drawings')) d.createObjectStore('drawings', { keyPath: 'id' });
     };
-    r.onsuccess = () => {
-      db = r.result;
-      db.onversionchange = () => db.close();
-      resolve();
-    };
-    r.onerror = () => reject(r.error || new Error('neznámá chyba'));
-    r.onblocked = () => reject(new Error('databáze je blokována jiným oknem'));
+    r.onsuccess = () => { db = r.result; db.onversionchange = () => db.close(); res(db); };
+    r.onerror = () => rej(r.error);
+    r.onblocked = () => rej(new Error('Úložiště je blokované jinou otevřenou kartou.'));
   });
-}
-function txDone(tx) {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error || new Error('transakce přerušena'));
-  });
-}
-function rq(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-async function put(store, val) {
-  const tx = db.transaction(store, 'readwrite');
-  const done = txDone(tx);
-  tx.objectStore(store).put(val);
-  await done;
 }
 
-/* ================= Stav ================= */
+/* ---------- stav ---------- */
 const nodes = new Map();
-const photoCount = new Map();
-let totalPhotos = 0;
+const photoCounts = new Map();
+let expanded = new Set();
+try { expanded = new Set(JSON.parse(localStorage.getItem('expanded')) || []); } catch (e) {}
+const saveExpanded = () => { try { localStorage.setItem('expanded', JSON.stringify([...expanded])); } catch (e) {} };
+let selId = null;
+let lastTreeHash = '#/';
+try { lastTreeHash = sessionStorage.getItem('lastTreeHash') || '#/'; } catch (e) {}
+let thumbUrls = [];
 
 async function loadAll() {
-  nodes.clear(); photoCount.clear(); totalPhotos = 0;
   const tx = db.transaction(['nodes', 'photos']);
-  const done = txDone(tx);
-  const all = await rq(tx.objectStore('nodes').getAll());
-  for (const n of all) nodes.set(n.id, n);
-  await new Promise((resolve, reject) => {
-    const c = tx.objectStore('photos').index('nodeId').openKeyCursor();
-    c.onsuccess = () => {
-      const cur = c.result;
-      if (cur) { photoCount.set(cur.key, (photoCount.get(cur.key) || 0) + 1); totalPhotos++; cur.continue(); }
-      else resolve();
-    };
-    c.onerror = () => reject(c.error);
+  const allReq = reqP(tx.objectStore('nodes').getAll());
+  const counts = new Map();
+  const cntReq = new Promise((res, rej) => {
+    const r = tx.objectStore('photos').index('nodeId').openKeyCursor();
+    r.onsuccess = () => { const c = r.result; if (c) { counts.set(c.key, (counts.get(c.key) || 0) + 1); c.continue(); } else res(); };
+    r.onerror = () => rej(r.error);
   });
-  await done;
+  const all = await allReq;
+  await cntReq;
+  nodes.clear(); photoCounts.clear();
+  for (const n of all) nodes.set(n.id, n);
+  for (const [k, v] of counts) photoCounts.set(k, v);
+}
+function putNode(n) {
+  const tx = db.transaction('nodes', 'readwrite');
+  tx.objectStore('nodes').put(n);
+  return txDone(tx);
+}
+const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '' });
+function normalizeNode(x) {
+  const n = {
+    id: String(x.id), parentId: x.parentId == null ? null : String(x.parentId), type: x.type,
+    name: String(x.name == null ? '' : x.name), description: String(x.description == null ? '' : x.description),
+    createdAt: x.createdAt || Date.now(), updatedAt: x.updatedAt || 0
+  };
+  if (x.type === 'circuit') n.device = Object.assign(newDevice(), x.device || {});
+  return n;
+}
+function childMap() {
+  const m = new Map();
+  for (const n of nodes.values()) { const k = n.parentId || null; if (!m.has(k)) m.set(k, []); m.get(k).push(n); }
+  for (const arr of m.values()) arr.sort((a, b) => collator.compare(a.name, b.name));
+  return m;
+}
+function descendantIds(id) {
+  const cm = childMap(), out = [];
+  (function walk(i) { out.push(i); for (const c of cm.get(i) || []) walk(c.id); })(id);
+  return out;
+}
+function ancestors(n) {
+  const out = []; let p = n.parentId; let guard = 0;
+  while (p && nodes.has(p) && guard++ < 50) { const a = nodes.get(p); out.unshift(a); p = a.parentId; }
+  return out;
 }
 
-const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' });
-const TYPE_NAMES = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
-const ALLOWED = { building: ['board'], board: ['board', 'circuit'], circuit: [] };
-
-function buildIndex() {
-  const idx = new Map();
-  for (const n of nodes.values()) {
-    const k = n.parentId || null;
-    if (!idx.has(k)) idx.set(k, []);
-    idx.get(k).push(n);
-  }
-  for (const a of idx.values()) a.sort((x, y) => collator.compare(x.name || '', y.name || ''));
-  return idx;
-}
-function childrenOf(pid) { return buildIndex().get(pid) || []; }
-
-function defaultDevice() {
-  return { kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '' };
-}
-
-function summary(n) {
-  if (n.type === 'circuit' && n.device) {
-    const d = n.device, parts = [];
-    if (d.kind === 'rcbo') {
-      let s = 'RCBO';
-      if (d.rcdType) s += ' ' + d.rcdType;
-      if (d.rated) s += ' ' + d.rated + ' A';
-      parts.push(s);
-    } else {
-      const c = d.characteristic || '', r = d.rated || '';
-      if (c && r) parts.push(c + r);
-      else if (r) parts.push(r + ' A');
-      else if (c) parts.push(c);
-    }
-    if (d.cable) parts.push(d.cable);
-    if (parts.length) return parts.join(' · ');
-  }
-  return (n.description || '').split('\n').find(s => s.trim()) || '';
-}
-
-/* ================= Seznamy voleb ================= */
+/* ---------- seznamy voleb ---------- */
 const LIST_DEFS = {
-  manufacturers: { title: 'Výrobci', sort: 'alpha', hint: 'Nabídka u pole Výrobce. V detailu lze napsat i jinou hodnotu.',
-    def: ['ABB', 'Eaton', 'Hager', 'Legrand', 'OEZ', 'Schneider Electric', 'Siemens'] },
-  characteristics: { title: 'Charakteristiky jističů', sort: 'order', hint: 'Řazeno podle pořadí zadání.',
-    def: ['B', 'C', 'D'] },
-  rated: { title: 'Jmenovité proudy [A]', sort: 'num', hint: 'Řazeno číselně.',
-    def: ['6', '10', '13', '16', '20', '25', '32', '40', '50', '63'] },
-  rcdTypes: { title: 'Typy chrániče', sort: 'order', hint: 'Řazeno podle pořadí zadání.',
-    def: ['AC', 'A', 'F', 'B'] }
+  manufacturers: { title: 'Výrobci', sort: 'alpha', hint: 'Nabídka u pole Výrobce. Řazeno abecedně.', def: ['ABB', 'Eaton', 'Hager', 'Legrand', 'OEZ', 'Schneider Electric', 'Siemens'] },
+  characteristics: { title: 'Charakteristiky jističů', sort: 'none', hint: 'Nabídka u jističe. Pořadí podle zadání.', def: ['B', 'C', 'D'] },
+  rated: { title: 'Jmenovité proudy [A]', sort: 'num', hint: 'Nabídka u pole Jmenovitý proud. Řazeno číselně.', def: ['6', '10', '13', '16', '20', '25', '32', '40', '50', '63'] },
+  rcdTypes: { title: 'Typy chrániče', sort: 'none', hint: 'Nabídka u jističe-chrániče. Pořadí podle zadání.', def: ['AC', 'A', 'F', 'B'] }
 };
-const LIST_KEYS = Object.keys(LIST_DEFS);
-
+const numVal = v => { const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? Infinity : x; };
 function sortList(key, arr) {
-  const m = LIST_DEFS[key].sort;
-  if (m === 'alpha') arr.sort((a, b) => collator.compare(a, b));
-  else if (m === 'num') {
-    const num = v => parseFloat(String(v).replace(',', '.'));
-    arr.sort((a, b) => {
-      const x = num(a), y = num(b), xn = isNaN(x), yn = isNaN(y);
-      if (xn && yn) return collator.compare(a, b);
-      if (xn) return 1;
-      if (yn) return -1;
-      return x - y;
-    });
-  }
+  const t = LIST_DEFS[key].sort;
+  if (t === 'alpha') arr.sort((a, b) => collator.compare(a, b));
+  else if (t === 'num') arr.sort((a, b) => (numVal(a) - numVal(b)) || collator.compare(a, b));
   return arr;
 }
 function getLists() {
-  let o = {};
-  try { o = JSON.parse(lsGet('lists') || '{}') || {}; } catch (e) { o = {}; }
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem('lists')) || {}; } catch (e) {}
   const out = {};
-  for (const k of LIST_KEYS) {
-    out[k] = Array.isArray(o[k]) ? o[k].map(String) : LIST_DEFS[k].def.slice();
-  }
+  for (const k in LIST_DEFS) out[k] = Array.isArray(s[k]) ? s[k].map(String) : LIST_DEFS[k].def.slice();
   return out;
 }
-function setList(key, arr) {
-  const o = getLists();
-  o[key] = arr;
-  lsSet('lists', JSON.stringify(o));
+function saveLists(l) { try { localStorage.setItem('lists', JSON.stringify(l)); } catch (e) {} refreshDatalists(); }
+function refreshDatalists() {
+  const l = getLists();
+  const fill = (id, arr) => { const d = $('#' + id); d.textContent = ''; arr.forEach(v => d.append(el('option', { value: v }))); };
+  fill('dlManu', l.manufacturers); fill('dlRated', l.rated); fill('dlRcd', l.rcdTypes);
 }
 
-/* ================= Vzhled ================= */
-function getTheme() { const t = lsGet('theme'); return t === 'light' || t === 'dark' ? t : 'auto'; }
-function isDark() {
-  const t = getTheme();
-  return t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-}
-function updateMetaTheme() { $('metaTheme').setAttribute('content', isDark() ? '#1c1c1e' : '#ffffff'); }
-function applyTheme(t) {
-  lsSet('theme', t);
-  if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
-  else document.documentElement.removeAttribute('data-theme');
-  updateMetaTheme();
+/* ---------- téma ---------- */
+function applyTheme(mode) {
+  const root = document.documentElement;
+  if (mode === 'light' || mode === 'dark') root.setAttribute('data-theme', mode); else root.removeAttribute('data-theme');
+  const dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  $('#metaTheme').setAttribute('content', dark ? '#1c1c1e' : '#ffffff');
   Draw.redraw();
 }
+const getTheme = () => { try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; } };
 
-/* ================= Ukládání s debouncem ================= */
-let saveTimer = 0, pendingFlush = null;
-function schedule(fn) {
-  pendingFlush = fn;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(flush, 400);
-}
-function flush() {
-  clearTimeout(saveTimer);
-  const f = pendingFlush;
-  pendingFlush = null;
-  return f ? f() : Promise.resolve();
-}
-function cancelPending() { clearTimeout(saveTimer); pendingFlush = null; }
-
-/* ================= Rozbalení stromu ================= */
-const expanded = new Set((() => { try { return JSON.parse(lsGet('expanded') || '[]'); } catch (e) { return []; } })());
-function saveExpanded() { lsSet('expanded', JSON.stringify([...expanded])); }
-function expandAncestors(id) {
-  let n = nodes.get(id), changed = false, guard = 0;
-  while (n && n.parentId && guard++ < 100) {
-    if (!expanded.has(n.parentId)) { expanded.add(n.parentId); changed = true; }
-    n = nodes.get(n.parentId);
+/* ---------- souhrn ---------- */
+function summary(n) {
+  if (n.type === 'circuit' && n.device) {
+    const d = n.device, parts = [];
+    const rated = String(d.rated || '').trim(), ch = String(d.characteristic || '').trim(), rcd = String(d.rcdType || '').trim();
+    if (d.kind === 'rcbo') parts.push(['RCBO', rcd, rated ? rated + ' A' : ''].filter(Boolean).join(' '));
+    else if (ch || rated) parts.push(ch && rated ? ch + rated : (ch || rated + ' A'));
+    const cable = String(d.cable || '').trim();
+    if (cable) parts.push(cable);
+    if (parts.length) return parts.join(' · ');
   }
-  if (changed) saveExpanded();
+  return (n.description || '').split(/\r?\n/)[0].trim();
 }
 
-/* ================= Kostra aplikace ================= */
-let view = 'tree', selId = null, detailId = null, lastTreeHash = (() => { try { return sessionStorage.getItem('lastTreeHash') || '#/'; } catch (e) { return '#/'; } })();
-const isWide = () => window.matchMedia('(min-width: 800px)').matches;
-
-function buildShell() {
-  const treePane = el('aside', { id: 'treePane', class: 'pane tree-pane' }, el('div', { id: 'treeScroll' }));
-  const detailPane = el('section', { id: 'detailPane', class: 'pane detail-pane', 'aria-live': 'off' });
-  $('app').replaceChildren(
-    el('header', { class: 'topbar' },
-      el('h1', { id: 'topTitle', text: 'Revizní deník' }),
-      el('div', { id: 'topActions', class: 'actions' })),
-    el('main', { class: 'views' },
-      el('section', { id: 'shell', class: 'shell', 'data-show': 'tree' }, treePane, detailPane),
-      el('section', { id: 'drawView', hidden: true }),
-      el('section', { id: 'setView', hidden: true })),
-    el('nav', { class: 'tabbar', 'aria-label': 'Hlavní navigace' },
-      el('a', { id: 'tabRev', class: 'tab', href: '#/', 'aria-label': 'Revize – strom objektů' }, icon('outlet')),
-      el('a', { id: 'tabDraw', class: 'tab', href: '#/kresleni', 'aria-label': 'Kreslení obvodu' }, icon('flash')),
-      el('a', { id: 'tabSet', class: 'tab', href: '#/nastaveni', 'aria-label': 'Nastavení' }, icon('gear'))));
+/* ---------- navigace ---------- */
+let lastRouted = null;
+const hashFor = id => '#/n/' + encodeURIComponent(id);
+function nav(hash) {
+  flush();
+  if ((location.hash || '#/') !== hash) location.hash = hash;
+  route();
 }
+const go = id => nav(id ? hashFor(id) : '#/');
 
-/* ================= Routing ================= */
 function parseHash() {
   const h = location.hash || '#/';
-  if (h.startsWith('#/n/')) {
-    let id = h.slice(4);
-    try { id = decodeURIComponent(id); } catch (e) { /* ponech */ }
-    return { view: 'tree', id };
-  }
-  if (h === '#/kresleni') return { view: 'draw', id: null };
-  if (h === '#/nastaveni') return { view: 'set', id: null };
-  return { view: 'tree', id: null };
+  if (h === '#/kresleni') return { v: 'draw' };
+  if (h === '#/nastaveni') return { v: 'set' };
+  const m = h.match(/^#\/n\/(.+)$/);
+  if (m) { try { return { v: 'tree', id: decodeURIComponent(m[1]) }; } catch (e) {} }
+  return { v: 'tree', id: null };
 }
-function go(id) { location.hash = id ? '#/n/' + encodeURIComponent(id) : '#/'; }
-
-function route() {
+function route(force) {
+  const key = location.hash || '#/';
+  if (!force && key === lastRouted) return;
   flush();
-  revokeThumbs();
+  lastRouted = key;
   const r = parseHash();
-  view = r.view;
-  selId = r.id;
-  if (view === 'tree') {
-    lastTreeHash = selId ? location.hash : '#/';
-    try { sessionStorage.setItem('lastTreeHash', lastTreeHash); } catch (e) { /* ignore */ }
-    if (selId && nodes.has(selId)) expandAncestors(selId);
-  }
-  $('shell').hidden = view !== 'tree';
-  $('drawView').hidden = view !== 'draw';
-  $('setView').hidden = view !== 'set';
-  $('topTitle').textContent = { tree: 'Revizní deník', draw: 'Kreslení', set: 'Nastavení' }[view];
-  $('tabRev').setAttribute('href', lastTreeHash);
-  const cur = { tree: 'tabRev', draw: 'tabDraw', set: 'tabSet' }[view];
-  for (const id of ['tabRev', 'tabDraw', 'tabSet']) {
-    if (id === cur) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
-  }
-  const ta = $('topActions');
-  ta.replaceChildren();
-  if (view === 'tree') {
-    ta.append(
-      el('button', { class: 'btn small', type: 'button', onclick: () => openBackup() }, 'Záloha'),
-      el('button', { class: 'btn small primary', type: 'button', onclick: () => openAdd(null, true) }, '+ Budova'));
-    $('shell').dataset.show = selId ? 'detail' : 'tree';
-    renderTree();
-    renderDetail();
-  } else if (view === 'draw') {
-    Draw.show();
+  $('#shell').hidden = r.v !== 'tree';
+  $('#drawView').hidden = r.v !== 'draw';
+  $('#setView').hidden = r.v !== 'set';
+  const cur = { tree: 'tabRev', draw: 'tabDraw', set: 'tabSet' }[r.v];
+  document.querySelectorAll('.tabbar .tab').forEach(t => { if (t.id === cur) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
+  $('#topTitle').textContent = { tree: 'RevHelper', draw: 'Kreslení', set: 'Nastavení' }[r.v];
+  const act = $('#topActions'); act.textContent = '';
+  if (r.v !== 'draw') Draw.hide();
+  if (r.v === 'tree') {
+    lastTreeHash = key;
+    try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
+    act.append(
+      el('button', { type: 'button', class: 'btn', onclick: openBackup }, 'Záloha'),
+      el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'tree') }, '+ Budova'));
+    selId = r.id;
+    if (selId && nodes.has(selId)) {
+      let ch = false;
+      for (const a of ancestors(nodes.get(selId))) if (!expanded.has(a.id)) { expanded.add(a.id); ch = true; }
+      if (ch) saveExpanded();
+    }
+    $('#shell').dataset.show = selId ? 'detail' : 'tree';
+    renderTree(); renderDetail();
   } else {
-    renderSettings();
+    revokeThumbs();
+    if (r.v === 'draw') Draw.show();
+    else renderSettings();
   }
-  updateMetaTheme();
 }
+function refreshView() { if (parseHash().v === 'tree') { renderTree(); renderDetail(); } else if (parseHash().v === 'set') renderSettings(); }
 
-/* ================= Strom ================= */
+/* ---------- strom ---------- */
+function rowMain(n) {
+  return el('button', { type: 'button', class: 'row-main', onclick: () => go(n.id) },
+    icon(n.type, 'tico ' + n.type),
+    el('span', { class: 'rtxt' }, el('div', { class: 'rname' }, n.name), summary(n) ? el('div', { class: 'rsum' }, summary(n)) : null));
+}
+function treeItem(n, cm) {
+  const kids = cm.get(n.id) || [];
+  const open = expanded.has(n.id) && kids.length > 0;
+  const li = el('li');
+  const row = el('div', { class: 'row' + (n.id === selId ? ' sel' : '') });
+  if (kids.length) {
+    row.append(el('button', {
+      type: 'button', class: 'arrow', 'aria-label': (open ? 'Sbalit: ' : 'Rozbalit: ') + n.name, 'aria-expanded': String(open),
+      onclick: () => { if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); saveExpanded(); renderTree(); }
+    }, open ? '▾' : '▸'));
+  } else row.append(el('span', { class: 'arrow ghost', 'aria-hidden': 'true' }, '▸'));
+  row.append(rowMain(n));
+  const pc = photoCounts.get(n.id) || 0;
+  if (pc > 0) row.append(el('span', { class: 'badge', title: 'Počet fotografií' }, icon('camera'), String(pc)));
+  if (n.type !== 'circuit') row.append(el('button', { type: 'button', class: 'addbtn', 'aria-label': 'Přidat do: ' + n.name, onclick: () => openAdd(n.id, 'tree') }, '+'));
+  li.append(row);
+  if (open) { const ul = el('ul'); kids.forEach(k => ul.append(treeItem(k, cm))); li.append(ul); }
+  return li;
+}
 function renderTree() {
-  const box = $('treeScroll');
-  const st = $('treePane').scrollTop;
-  box.replaceChildren();
-  const idx = buildIndex();
-  const roots = idx.get(null) || [];
+  const sc = $('#treeScroll');
+  sc.textContent = '';
+  const cm = childMap(), roots = cm.get(null) || [];
   if (!roots.length) {
-    box.append(el('div', { class: 'empty panel' },
-      icon('building'),
-      el('p', { text: 'Zatím tu nic není.' }),
-      el('p', { text: 'Začni přidáním budovy, potom do ní vložíš rozvaděče a obvody.' })));
+    sc.append(el('div', { class: 'empty' }, icon('building', 'big'),
+      el('p', { class: 'e1' }, 'Zatím tu nic není.'),
+      el('p', null, 'Začni přidáním budovy, potom do ní vložíš rozvaděče a obvody.')));
     return;
   }
-  const build = (list, ul) => {
-    for (const n of list) {
-      const kids = idx.get(n.id) || [];
-      const open = kids.length > 0 && expanded.has(n.id);
-      const sel = n.id === selId;
-      const sum = summary(n);
-      const cnt = photoCount.get(n.id) || 0;
-      const name = n.name || '(bez názvu)';
-      const arrow = el('button', {
-        class: 'arrow' + (kids.length ? '' : ' ghost'), type: 'button',
-        'aria-label': open ? 'Sbalit' : 'Rozbalit', 'aria-expanded': kids.length ? String(open) : null,
-        tabindex: kids.length ? null : '-1', 'aria-hidden': kids.length ? null : 'true',
-        onclick: e => {
-          e.stopPropagation();
-          if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id);
-          saveExpanded(); renderTree();
-        }
-      }, open ? '▾' : '▸');
-      const main = el('button', {
-        class: 'row-main', type: 'button', 'aria-current': sel ? 'true' : null, onclick: () => go(n.id)
-      },
-        icon(n.type, 'tico ' + n.type),
-        el('span', { class: 'rtxt' },
-          el('span', { class: 'rname', text: name }),
-          sum ? el('span', { class: 'rsum', text: sum }) : null),
-        cnt > 0 ? el('span', { class: 'badge', 'aria-label': cnt + ' fotografií' }, icon('camera'), String(cnt)) : null);
-      const plus = ALLOWED[n.type].length
-        ? el('button', { class: 'addbtn', type: 'button', 'aria-label': 'Přidat do: ' + name, onclick: () => openAdd(n.id, true) }, '+')
-        : null;
-      const li = el('li', null, el('div', { class: 'row' + (sel ? ' sel' : '') }, arrow, main, plus));
-      if (open) { const sub = el('ul'); build(kids, sub); li.append(sub); }
-      ul.append(li);
-    }
-  };
   const ul = el('ul', { class: 'tree' });
-  build(roots, ul);
-  box.append(el('div', { class: 'panel' }, ul));
-  $('treePane').scrollTop = st;
+  roots.forEach(n => ul.append(treeItem(n, cm)));
+  sc.append(ul);
 }
 
-/* ================= Přidání položky ================= */
-let addParent = null, addFromTree = false;
-function openAdd(parentId, fromTree) {
-  addParent = parentId; addFromTree = fromTree;
-  const parent = parentId ? nodes.get(parentId) : null;
-  const types = parent ? ALLOWED[parent.type] : ['building'];
-  if (!types.length) return;
-  const sel = $('addType');
-  sel.replaceChildren(...types.map(t => el('option', { value: t, text: TYPE_NAMES[t] })));
-  $('addCtx').textContent = parent ? 'Přidat do: ' + (parent.name || '(bez názvu)') : 'Nová budova';
-  $('addName').value = '';
-  $('dlgAdd').showModal();
-  $('addName').focus();
+/* ---------- automatické ukládání detailu ---------- */
+let saveTimer = null, dirtyId = null, savedEl = null, savedFor = null, savedT = null;
+function touch(id) {
+  dirtyId = id; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400);
+  if (savedEl) savedEl.textContent = '';
 }
-async function submitAdd(e) {
-  e.preventDefault();
-  const name = $('addName').value.trim();
-  if (!name) return;
-  await flush();
-  const type = $('addType').value;
-  const now = Date.now();
-  const n = { id: uuid(), parentId: addParent, type, name, description: '', createdAt: now, updatedAt: now };
-  if (type === 'circuit') n.device = defaultDevice();
-  await put('nodes', n);
-  nodes.set(n.id, n);
-  if (addParent) { expanded.add(addParent); saveExpanded(); }
-  $('dlgAdd').close();
-  if (addFromTree && isWide()) go(n.id);
-  else if (addFromTree) renderTree();
-  else { renderTree(); renderDetail(); }
-}
-
-/* ================= Detail položky ================= */
-function field(label, input, cls) {
-  return el('label', { class: 'fld' + (cls ? ' ' + cls : '') }, el('span', { class: 'lbl', text: label }), input);
-}
-function seg(name, opts, cur, onChange, label) {
-  const g = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
-  for (const o of opts) {
-    const inp = el('input', { type: 'radio', name, value: o.value, checked: o.value === cur });
-    inp.addEventListener('change', () => { if (inp.checked) onChange(o.value); });
-    g.append(el('label', null, inp, el('span', null, o.icon ? icon(o.icon) : null, o.label)));
+async function flush() {
+  clearTimeout(saveTimer); saveTimer = null;
+  if (!dirtyId) return;
+  const id = dirtyId; dirtyId = null;
+  const n = nodes.get(id);
+  if (!n) return;
+  n.updatedAt = Date.now();
+  try { await putNode(n); } catch (e) { return; }
+  renderTree();
+  if (savedEl && savedFor === id) {
+    savedEl.textContent = 'Uloženo ✓';
+    clearTimeout(savedT); savedT = setTimeout(() => { if (savedEl) savedEl.textContent = ''; }, 1200);
   }
-  return g;
 }
 
-let thumbUrls = [], photoSeq = 0, curPhotos = [], photoTarget = null;
+/* ---------- detail ---------- */
+function field(label, control, cls) {
+  return el('label', { class: 'fld' + (cls ? ' ' + cls : '') }, el('span', { class: 'flabel' }, label), control);
+}
 function revokeThumbs() { thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = []; }
 
 function renderDetail() {
-  const pane = $('detailPane');
-  const keepScroll = detailId === selId ? pane.scrollTop : 0;
-  revokeThumbs();
-  pane.replaceChildren();
-  detailId = selId;
-  photoSeq++;
+  const pane = $('#detailPane');
+  revokeThumbs(); pane.textContent = ''; savedEl = null; savedFor = null;
+  const back = () => el('button', { type: 'button', class: 'btn small only-narrow', onclick: () => go(null) }, '‹ Strom');
   if (!selId) {
-    pane.append(el('div', { class: 'placeholder' },
-      el('p', { text: 'Vyber položku ve stromu vlevo.' }),
-      el('p', { class: 'muted', text: 'Nebo přidej novou budovu tlačítkem „+ Budova“ nahoře.' })));
+    pane.append(el('div', { class: 'placeholder' }, el('p', null, 'Vyber položku ve stromu vlevo.'), el('p', null, 'Nebo přidej novou budovu tlačítkem „+ Budova“ nahoře.')));
     return;
   }
-  const back = el('button', { class: 'btn small only-narrow', type: 'button', onclick: () => { location.hash = '#/'; } }, '‹ Strom');
   const n = nodes.get(selId);
   if (!n) {
-    pane.append(el('div', { class: 'detail' }, back,
-      el('div', { class: 'placeholder' }, el('p', { text: 'Tato položka už neexistuje.' }))));
+    pane.append(el('div', { class: 'detail' }, back(), el('div', { class: 'placeholder' }, el('p', null, 'Položka nebyla nalezena, možná byla smazána.'))));
     return;
   }
+  const d = n.device;
+  const curCrumb = el('span', { class: 'cur' }, n.name);
+  const crumbs = el('nav', { class: 'crumbs', 'aria-label': 'Cesta ve stromu' }, el('a', { href: '#/' }, 'Strom'));
+  for (const a of ancestors(n)) crumbs.append(' › ', el('a', { href: hashFor(a.id) }, a.name));
+  crumbs.append(' › ', curCrumb);
 
-  /* drobečky */
-  const crumbs = el('nav', { class: 'crumbs', 'aria-label': 'Cesta' }, el('a', { href: '#/', text: 'Strom' }));
-  const chain = [];
-  for (let p = n.parentId ? nodes.get(n.parentId) : null, g = 0; p && g < 100; p = p.parentId ? nodes.get(p.parentId) : null, g++) chain.unshift(p);
-  for (const p of chain) {
-    crumbs.append(' › ', el('a', { href: '#/n/' + encodeURIComponent(p.id), text: p.name || '(bez názvu)' }));
-  }
+  const nameIn = el('input', { type: 'text', 'aria-label': 'Název', value: n.name, autocomplete: 'off' });
+  nameIn.addEventListener('input', () => { n.name = nameIn.value; curCrumb.textContent = nameIn.value; touch(n.id); });
 
-  const head = el('div', { class: 'dhead' }, icon(n.type, 'tico ' + n.type), el('h2', { text: TYPE_NAMES[n.type] }));
-
-  /* pole */
-  const inName = el('input', { class: 'in', type: 'text', value: n.name, autocomplete: 'off', 'aria-label': 'Název' });
-  const inDesc = el('textarea', { class: 'in', placeholder: 'Popis, poznámky, zjištěné nedostatky…', 'aria-label': 'Popis' });
-  inDesc.value = n.description || '';
-  const savedEl = el('p', { class: 'saved', 'aria-live': 'polite' });
-  let savedTimer = 0;
-
-  let collectDevice = () => {};
-  const panels = [];
+  const box = el('div', { class: 'detail' },
+    el('div', { class: 'crumbs' }, back()), crumbs,
+    el('div', { class: 'dhead' }, icon(n.type, 'tico ' + n.type), el('h2', null, TYPE_NAME[n.type])),
+    el('div', { class: 'panel' }, field('Název', nameIn)));
 
   if (n.type === 'circuit') {
-    n.device = Object.assign(defaultDevice(), n.device || {});
-    const d = n.device;
-    const L = getLists();
-    const inManu = el('input', { class: 'in', type: 'text', list: 'dlManu', value: d.manufacturer, autocomplete: 'off', 'aria-label': 'Výrobce' });
-    const chOpts = [el('option', { value: '', text: '—' })];
-    const chList = L.characteristics.slice();
-    if (d.characteristic && !chList.includes(d.characteristic)) chList.push(d.characteristic);
-    for (const c of chList) chOpts.push(el('option', { value: c, text: c }));
-    const selCh = el('select', { class: 'in', 'aria-label': 'Charakteristika' }, chOpts);
-    selCh.value = d.characteristic || '';
-    const inRcd = el('input', { class: 'in', type: 'text', list: 'dlRcd', value: d.rcdType, placeholder: 'např. A', autocomplete: 'off', 'aria-label': 'Typ chrániče' });
-    const inRated = el('input', { class: 'in', type: 'text', list: 'dlRated', value: d.rated, inputmode: 'decimal', autocomplete: 'off', 'aria-label': 'Jmenovitý proud' });
-    const inCable = el('input', { class: 'in', type: 'text', value: d.cable, placeholder: 'např. CYKY 3×2,5', autocomplete: 'off', 'aria-label': 'Kabel' });
-    const inRiso = el('input', { class: 'in', type: 'text', value: d.riso, inputmode: 'decimal', autocomplete: 'off', 'aria-label': 'Riso' });
-    const inRpe = el('input', { class: 'in', type: 'text', value: d.rpe, inputmode: 'decimal', autocomplete: 'off', 'aria-label': 'Rpe' });
-    const fCh = field('Charakteristika', selCh);
-    const fRcd = field('Typ', inRcd);
-    const syncKind = () => { fCh.hidden = d.kind === 'rcbo'; fRcd.hidden = d.kind !== 'rcbo'; };
-    const kindSeg = seg('kind', [{ value: 'mcb', label: 'Jistič' }, { value: 'rcbo', label: 'Jistič-chránič' }],
-      d.kind === 'rcbo' ? 'rcbo' : 'mcb', v => { d.kind = v; syncKind(); sched(); }, 'Druh ochranného prvku');
-    syncKind();
-    panels.push(el('section', { class: 'panel' },
-      el('h3', { text: 'Ochranný prvek' }),
-      kindSeg,
-      el('div', { class: 'grid2', style: 'margin-top:12px' },
-        field('Výrobce', inManu, 'full'), fCh, fRcd,
-        field('Jmenovitý proud [A]', inRated),
-        field('Kabel', inCable, 'full')),
-      el('datalist', { id: 'dlManu' }, L.manufacturers.map(v => el('option', { value: v }))),
-      el('datalist', { id: 'dlRcd' }, L.rcdTypes.map(v => el('option', { value: v }))),
-      el('datalist', { id: 'dlRated' }, L.rated.map(v => el('option', { value: v })))));
-    panels.push(el('section', { class: 'panel' },
-      el('h3', { text: 'Naměřené hodnoty' }),
-      el('div', { class: 'grid2' }, field('Riso [MΩ]', inRiso), field('Rpe [Ω]', inRpe))));
-    collectDevice = () => {
-      d.manufacturer = inManu.value.trim();
-      d.characteristic = selCh.value;
-      d.rcdType = inRcd.value.trim();
-      d.rated = inRated.value.trim();
-      d.cable = inCable.value.trim();
-      d.riso = inRiso.value.trim();
-      d.rpe = inRpe.value.trim();
+    const radios = ['mcb', 'rcbo'].map(k => el('label', null,
+      el('input', { type: 'radio', name: 'kind-' + n.id, value: k, checked: (d.kind === k) || (k === 'mcb' && d.kind !== 'rcbo') }),
+      el('span', null, k === 'mcb' ? 'Jistič' : 'Jistič-chránič')));
+    const seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Druh ochranného prvku' }, radios);
+    const inp = (key, label, extra) => {
+      const i = el('input', Object.assign({ type: 'text', 'aria-label': label, value: d[key] || '', autocomplete: 'off' }, extra || {}));
+      i.addEventListener('input', () => { d[key] = i.value; touch(n.id); });
+      return i;
     };
-    for (const i of [inManu, inRcd, inRated, inCable, inRiso, inRpe]) i.addEventListener('input', () => sched());
-    selCh.addEventListener('change', () => sched());
+    const chSel = el('select', { 'aria-label': 'Charakteristika' });
+    const chOpts = ['', ...getLists().characteristics];
+    if (d.characteristic && !chOpts.includes(d.characteristic)) chOpts.push(d.characteristic);
+    chOpts.forEach(v => chSel.append(el('option', { value: v }, v || '—')));
+    chSel.value = d.characteristic || '';
+    chSel.addEventListener('change', () => { d.characteristic = chSel.value; touch(n.id); });
+    const fChar = field('Charakteristika', chSel);
+    const fRcd = field('Typ', inp('rcdType', 'Typ chrániče', { list: 'dlRcd', placeholder: 'např. A' }));
+    const syncKind = () => { fChar.hidden = d.kind === 'rcbo'; fRcd.hidden = d.kind !== 'rcbo'; };
+    syncKind();
+    radios.forEach(l => l.firstChild.addEventListener('change', e => { d.kind = e.target.value; syncKind(); touch(n.id); }));
+    box.append(
+      el('div', { class: 'panel' }, el('h3', null, 'Ochranný prvek'), el('div', { style: 'margin-top:10px' }, seg),
+        el('div', { class: 'grid2' },
+          field('Výrobce', inp('manufacturer', 'Výrobce', { list: 'dlManu' }), 'full'),
+          fChar, fRcd,
+          field('Jmenovitý proud [A]', inp('rated', 'Jmenovitý proud', { list: 'dlRated', inputmode: 'decimal' })),
+          field('Kabel', inp('cable', 'Kabel', { placeholder: 'např. CYKY 3×2,5' }), 'full'))),
+      el('div', { class: 'panel' }, el('h3', null, 'Naměřené hodnoty'),
+        el('div', { class: 'grid2' },
+          field('Riso [MΩ]', inp('riso', 'Riso', { inputmode: 'decimal' })),
+          field('Rpe [Ω]', inp('rpe', 'Rpe', { inputmode: 'decimal' })))));
   }
 
-  const doSave = async () => {
-    if (nodes.get(n.id) !== n) return;           // smazáno nebo nahrazeno
-    n.name = inName.value.trim();
-    n.description = inDesc.value;
-    collectDevice();
-    n.updatedAt = Date.now();
-    await put('nodes', n);
-    renderTree();
-    const s = savedEl;
-    if (s.isConnected) {
-      s.textContent = 'Uloženo ✓';
-      clearTimeout(savedTimer);
-      savedTimer = setTimeout(() => { s.textContent = ''; }, 1200);
-    }
-  };
-  function sched() { schedule(doSave); }
-  inName.addEventListener('input', sched);
-  inDesc.addEventListener('input', sched);
+  const ta = el('textarea', { 'aria-label': 'Popis', placeholder: 'Popis, poznámky, zjištěné nedostatky…', value: n.description || '' });
+  ta.addEventListener('input', () => { n.description = ta.value; touch(n.id); });
+  savedEl = el('div', { class: 'saved', 'aria-live': 'polite' }); savedFor = n.id;
+  box.append(el('div', { class: 'panel' }, field('Popis', ta), savedEl));
 
-  const parts = [
-    el('div', null, back, crumbs), head,
-    el('section', { class: 'panel' }, field('Název', inName)),
-    ...panels,
-    el('section', { class: 'panel' }, field('Popis', inDesc), savedEl)
-  ];
-
-  /* obsah */
-  if (ALLOWED[n.type].length) {
-    const list = el('div', { class: 'clist' });
-    const kids = childrenOf(n.id);
-    if (!kids.length) list.append(el('p', { class: 'muted', text: 'Zatím nic nepřidáno.' }));
-    for (const c of kids) {
-      const s = summary(c);
-      list.append(el('button', { class: 'row-main', type: 'button', onclick: () => go(c.id) },
-        icon(c.type, 'tico ' + c.type),
-        el('span', { class: 'rtxt' },
-          el('span', { class: 'rname', text: c.name || '(bez názvu)' }),
-          s ? el('span', { class: 'rsum', text: s }) : null)));
-    }
-    parts.push(el('section', { class: 'panel' },
-      el('div', { class: 'sec-head' }, el('h3', { text: 'Obsah' }),
-        el('button', { class: 'btn small', type: 'button', onclick: () => openAdd(n.id, false) }, '+ Přidat')),
-      list));
+  if (n.type !== 'circuit') {
+    const kids = (childMap().get(n.id) || []);
+    box.append(el('section', null,
+      el('div', { class: 'sec-head' }, el('h3', null, 'Obsah'), el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'detail') }, '+ Přidat')),
+      kids.length ? el('ul', { class: 'clist' }, kids.map(k => el('li', null, el('div', { class: 'row' }, rowMain(k))))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.')));
   }
 
-  /* fotografie */
-  const photoHead = el('h3', { id: 'photoHead', text: `Fotografie (${photoCount.get(n.id) || 0})` });
-  parts.push(el('section', { class: 'panel' },
-    el('div', { class: 'sec-head' }, photoHead,
-      el('div', { class: 'row-btns' },
-        el('button', { class: 'btn small primary', type: 'button', onclick: () => { photoTarget = n.id; $('fileCamera').click(); } }, icon('camera'), 'Vyfotit'),
-        el('button', { class: 'btn small', type: 'button', onclick: () => { photoTarget = n.id; $('fileGallery').click(); } }, icon('image'), 'Z galerie'))),
-    el('p', { id: 'photoStatus', class: 'msg', 'aria-live': 'polite' }),
-    el('div', { id: 'pgrid', class: 'pgrid' })));
-
-  parts.push(el('div', { class: 'del-wrap' },
-    el('button', { class: 'btn danger block', type: 'button', onclick: () => deleteNode(n) }, icon('trash'), 'Smazat tuto položku')));
-
-  pane.append(el('div', { class: 'detail' }, parts));
-  pane.scrollTop = keepScroll;
-  refreshPhotos();
+  const status = el('span', { class: 'pstatus', id: 'photoStatus', 'aria-live': 'polite' });
+  box.append(el('section', null,
+    el('div', { class: 'sec-head' }, el('h3', { id: 'photoHead' }, 'Fotografie (' + (photoCounts.get(n.id) || 0) + ')')),
+    el('div', { class: 'prow' },
+      el('button', { type: 'button', class: 'btn primary', onclick: () => { photoTarget = n.id; $('#fileCamera').click(); } }, icon('camera'), 'Vyfotit'),
+      el('button', { type: 'button', class: 'btn', onclick: () => { photoTarget = n.id; $('#fileGallery').click(); } }, icon('image'), 'Z galerie'),
+      status),
+    el('div', { id: 'pgrid' })));
+  box.append(el('button', { type: 'button', class: 'btn danger block', onclick: () => deleteNode(n.id) }, 'Smazat tuto položku'));
+  pane.append(box);
+  renderPhotos(n.id);
 }
 
-async function deleteNode(n) {
-  const idx = buildIndex();
-  const ids = [];
-  (function walk(id) { ids.push(id); (idx.get(id) || []).forEach(c => walk(c.id)); })(n.id);
-  const sub = ids.length - 1;
-  if (!confirm(`Smazat „${n.name || '(bez názvu)'}“ včetně ${sub} podřízených položek a všech jejich fotografií? Nelze vrátit.`)) return;
-  cancelPending();
+/* ---------- přidání a smazání položky ---------- */
+let addParent = null, addMode = 'tree';
+function openAdd(parentId, mode) {
+  flush();
+  addParent = parentId; addMode = mode;
+  const p = parentId ? nodes.get(parentId) : null;
+  const types = !p ? ['building'] : p.type === 'building' ? ['board'] : ['board', 'circuit'];
+  const sel = $('#addType'); sel.textContent = '';
+  types.forEach(t => sel.append(el('option', { value: t }, TYPE_NAME[t])));
+  $('#addName').value = '';
+  $('#dlgAdd').showModal();
+  $('#addName').focus();
+}
+async function submitAdd(e) {
+  e.preventDefault();
+  const name = $('#addName').value.trim();
+  if (!name) return;
+  const type = $('#addType').value, now = Date.now();
+  const n = { id: uuid(), parentId: addParent, type, name, description: '', createdAt: now, updatedAt: now };
+  if (type === 'circuit') n.device = newDevice();
+  nodes.set(n.id, n);
+  try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return; }
+  if (addParent) { expanded.add(addParent); saveExpanded(); }
+  $('#dlgAdd').close();
+  if (addMode === 'tree' && wide()) go(n.id);
+  else refreshView();
+}
+function alertMsg(t) { const s = $('#photoStatus'); if (s) s.textContent = t; }
+
+async function deleteNode(id) {
+  const n = nodes.get(id);
+  if (!n) return;
+  const ids = descendantIds(id);
+  if (!confirm(`Smazat „${n.name}“ včetně ${ids.length - 1} podřízených položek a všech jejich fotografií? Nelze vrátit.`)) return;
+  clearTimeout(saveTimer); saveTimer = null; dirtyId = null;
   const tx = db.transaction(['nodes', 'photos'], 'readwrite');
-  const done = txDone(tx);
-  const ns = tx.objectStore('nodes'), ps = tx.objectStore('photos'), ix = ps.index('nodeId');
-  for (const id of ids) {
-    ns.delete(id);
-    const kr = ix.getAllKeys(IDBKeyRange.only(id));
+  const ns = tx.objectStore('nodes'), idx = tx.objectStore('photos').index('nodeId'), ps = tx.objectStore('photos');
+  for (const i of ids) {
+    ns.delete(i);
+    const kr = idx.getAllKeys(i);
     kr.onsuccess = () => kr.result.forEach(k => ps.delete(k));
   }
-  await done;
-  for (const id of ids) {
-    nodes.delete(id);
-    totalPhotos -= photoCount.get(id) || 0;
-    photoCount.delete(id);
-  }
+  await txDone(tx);
+  ids.forEach(i => { nodes.delete(i); photoCounts.delete(i); expanded.delete(i); });
+  saveExpanded();
   go(n.parentId && nodes.has(n.parentId) ? n.parentId : null);
 }
 
-/* ================= Fotografie ================= */
-async function loadPhotos(nodeId) {
+/* ---------- fotky ---------- */
+let photoTarget = null;
+async function getPhotos(nodeId) {
   const tx = db.transaction('photos');
-  const arr = await rq(tx.objectStore('photos').index('nodeId').getAll(IDBKeyRange.only(nodeId)));
-  arr.sort((a, b) => a.createdAt - b.createdAt);
-  return arr;
+  const recs = await reqP(tx.objectStore('photos').index('nodeId').getAll(nodeId));
+  return recs.sort((a, b) => (a.createdAt - b.createdAt) || (a.id < b.id ? -1 : 1));
 }
-
-async function refreshPhotos() {
-  const id = detailId, seq = ++photoSeq;
-  if (!id || !nodes.has(id)) return;
-  let list = [];
-  try { list = await loadPhotos(id); } catch (e) { list = []; }
-  if (seq !== photoSeq || id !== detailId || view !== 'tree') return;
-  const grid = $('pgrid'), head = $('photoHead');
-  if (!grid || !head) return;
+let renderedPhotos = [];
+async function renderPhotos(nodeId) {
+  const recs = await getPhotos(nodeId);
+  if (selId !== nodeId) return;
+  const grid = $('#pgrid'), head = $('#photoHead');
+  if (!grid) return;
   revokeThumbs();
-  curPhotos = list;
-  grid.replaceChildren();
-  head.textContent = `Fotografie (${list.length})`;
-  list.forEach((p, i) => {
-    const url = URL.createObjectURL(p.blob);
-    thumbUrls.push(url);
-    grid.append(el('button', { class: 'thumb', type: 'button', 'aria-label': 'Otevřít fotografii ' + (i + 1) + (p.caption ? ': ' + p.caption : ''), onclick: () => openViewer(i) },
-      el('img', { src: url, alt: p.caption || '', loading: 'lazy' }),
-      p.caption ? el('span', { class: 'cap', text: p.caption }) : null));
+  renderedPhotos = recs;
+  photoCounts.set(nodeId, recs.length);
+  head.textContent = 'Fotografie (' + recs.length + ')';
+  grid.textContent = '';
+  recs.forEach((r, i) => {
+    const url = URL.createObjectURL(r.blob); thumbUrls.push(url);
+    grid.append(el('button', { type: 'button', class: 'thumb', 'aria-label': 'Fotografie ' + (i + 1) + (r.caption ? ': ' + r.caption : ''), onclick: () => openViewer(recs, i) },
+      el('img', { src: url, alt: r.caption || 'Fotografie', loading: 'lazy' }), r.caption ? el('span', { class: 'cap' }, r.caption) : null));
   });
 }
-
-async function shrinkImage(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const w0 = img.naturalWidth, h0 = img.naturalHeight;
-    if (!w0 || !h0) throw new Error('prázdný obrázek');
-    const k = Math.min(1, 1600 / Math.max(w0, h0));
-    const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
-    x.drawImage(img, 0, 0, w, h);
-    const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.82));
-    c.width = c.height = 0;
-    if (!blob) throw new Error('toBlob selhal');
-    return blob;
-  } finally { URL.revokeObjectURL(url); }
-}
-
-async function addPhotos(files, nodeId) {
-  if (!files.length || !nodeId || !nodes.has(nodeId)) return;
-  const setStatus = t => { const s = $('photoStatus'); if (s) s.textContent = t; };
-  setStatus(`Ukládám ${files.length} fot…`);
-  if (totalPhotos === 0 && navigator.storage && navigator.storage.persist) {
-    try { navigator.storage.persist().catch(() => {}); } catch (e) { /* ignore */ }
+async function shrink(file) {
+  let src, w, h, cleanup = () => {};
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); w = src.width; h = src.height; }
+  catch (e) {
+    const url = URL.createObjectURL(file);
+    cleanup = () => URL.revokeObjectURL(url);
+    src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Obrázek nelze načíst.')); im.src = url; });
+    w = src.naturalWidth; h = src.naturalHeight;
   }
-  let fail = 0, i = 0;
+  try {
+    const k = Math.min(1, 1600 / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch); g.drawImage(src, 0, 0, cw, ch);
+    if (src.close) src.close();
+    return await new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Převod na JPEG selhal.'))), 'image/jpeg', 0.82));
+  } finally { cleanup(); }
+}
+let persistAsked = false;
+async function addPhotos(files) {
+  const id = (photoTarget && nodes.has(photoTarget)) ? photoTarget : selId;
+  photoTarget = null;
+  if (!id || !files.length) return;
+  const status = $('#photoStatus');
+  if (status) status.textContent = 'Ukládám ' + files.length + ' fot…';
+  if (!persistAsked) { persistAsked = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {} }
+  let failed = 0;
   for (const f of files) {
-    i++;
     try {
-      const blob = await shrinkImage(f);
-      await put('photos', { id: uuid(), nodeId, blob, caption: '', createdAt: Date.now() + i });
-      photoCount.set(nodeId, (photoCount.get(nodeId) || 0) + 1);
-      totalPhotos++;
-    } catch (e) { fail++; }
+      const blob = await shrink(f);
+      const tx = db.transaction('photos', 'readwrite');
+      tx.objectStore('photos').put({ id: uuid(), nodeId: id, blob, caption: '', createdAt: Date.now() });
+      await txDone(tx);
+      photoCounts.set(id, (photoCounts.get(id) || 0) + 1);
+    } catch (e) { failed++; }
   }
   renderTree();
-  if (detailId === nodeId && view === 'tree') await refreshPhotos();
-  setStatus(fail ? `Nepodařilo se uložit: ${fail}` : '');
+  if (selId === id) await renderPhotos(id);
+  const st = $('#photoStatus');
+  if (st) st.textContent = failed ? 'Nepodařilo se uložit: ' + failed : '';
 }
 
 /* prohlížeč fotek */
-let vList = [], vIdx = 0, vUrl = null;
-function openViewer(i) {
-  vList = curPhotos.slice(); vIdx = i;
-  showViewerPhoto();
-  $('dlgPhoto').showModal();
+const pv = { list: [], i: 0, url: null, dirty: false };
+function pvShow() {
+  const r = pv.list[pv.i];
+  if (pv.url) URL.revokeObjectURL(pv.url);
+  pv.url = URL.createObjectURL(r.blob);
+  $('#pvImg').src = pv.url;
+  $('#pvCount').textContent = (pv.i + 1) + ' / ' + pv.list.length;
+  $('#pvCaption').value = r.caption || '';
+  pv.dirty = false;
+  $('#pvPrev').disabled = pv.i === 0;
+  $('#pvNext').disabled = pv.i === pv.list.length - 1;
 }
-function showViewerPhoto() {
-  if (vUrl) URL.revokeObjectURL(vUrl);
-  const p = vList[vIdx];
-  vUrl = URL.createObjectURL(p.blob);
-  $('pvImg').src = vUrl;
-  $('pvImg').alt = p.caption || 'Fotografie ' + (vIdx + 1);
-  $('pvCount').textContent = `${vIdx + 1} / ${vList.length}`;
-  $('pvCaption').value = p.caption || '';
-  $('pvPrev').disabled = vIdx === 0;
-  $('pvNext').disabled = vIdx === vList.length - 1;
-}
-async function saveCaption() {
-  const p = vList[vIdx];
-  if (!p) return;
-  const v = $('pvCaption').value.trim();
-  if (v === (p.caption || '')) return;
-  p.caption = v;
-  try { await put('photos', p); } catch (e) { /* ignore */ }
-}
-async function stepViewer(d) {
-  const j = vIdx + d;
-  if (j < 0 || j >= vList.length) return;
-  await saveCaption();
-  vIdx = j;
-  showViewerPhoto();
-}
-async function deleteViewerPhoto() {
-  const p = vList[vIdx];
-  if (!p || !confirm('Smazat tuto fotografii?')) return;
+async function pvSaveCaption() {
+  const r = pv.list[pv.i];
+  if (!pv.dirty || !r) return;
+  pv.dirty = false;
+  r.caption = $('#pvCaption').value.trim();
   const tx = db.transaction('photos', 'readwrite');
-  const done = txDone(tx);
-  tx.objectStore('photos').delete(p.id);
-  await done;
-  photoCount.set(p.nodeId, Math.max(0, (photoCount.get(p.nodeId) || 1) - 1));
-  totalPhotos = Math.max(0, totalPhotos - 1);
-  vList.splice(vIdx, 1);
-  renderTree();
-  if (!vList.length) { $('dlgPhoto').close(); return; }
-  vIdx = Math.min(vIdx, vList.length - 1);
-  showViewerPhoto();
+  tx.objectStore('photos').put(r);
+  await txDone(tx);
+}
+function openViewer(list, i) { pv.list = list; pv.i = i; pvShow(); $('#dlgPhoto').showModal(); }
+async function pvMove(d) { await pvSaveCaption(); const j = pv.i + d; if (j < 0 || j >= pv.list.length) return; pv.i = j; pvShow(); }
+async function pvDelete() {
+  const r = pv.list[pv.i];
+  if (!r || !confirm('Smazat tuto fotografii?')) return;
+  pv.dirty = false;
+  const tx = db.transaction('photos', 'readwrite');
+  tx.objectStore('photos').delete(r.id);
+  await txDone(tx);
+  pv.list.splice(pv.i, 1);
+  if (!pv.list.length) { $('#dlgPhoto').close(); return; }
+  pv.i = Math.min(pv.i, pv.list.length - 1); pvShow();
 }
 
-/* ================= Nastavení ================= */
+/* ---------- nastavení ---------- */
+function renderSettings() {
+  const v = $('#setView');
+  v.textContent = '';
+  const theme = getTheme();
+  const opts = [['auto', 'Auto', 'auto'], ['light', 'Světlý', 'sun'], ['dark', 'Tmavý', 'moon']];
+  const seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Vzhled' }, opts.map(([val, label, ic]) =>
+    el('label', null, el('input', { type: 'radio', name: 'theme', value: val, checked: theme === val || (val === 'auto' && theme !== 'light' && theme !== 'dark'),
+      onchange: () => { try { localStorage.setItem('theme', val); } catch (e) {} applyTheme(val); } }), el('span', null, icon(ic), label))));
+  v.append(
+    el('div', { class: 'panel' }, el('h3', null, 'Vzhled'), el('div', { style: 'margin:10px 0 8px' }, seg), el('p', { class: 'hint' }, 'Auto se řídí nastavením zařízení.')),
+    el('p', { class: 'hint', style: 'margin:4px 2px 12px' }, 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u obvodů.'));
+  for (const key in LIST_DEFS) v.append(listPanel(key));
+  v.append(el('p', { class: 'foot' }, 'RevHelper · verze ' + VERSION));
+}
 function listPanel(key) {
   const def = LIST_DEFS[key];
-  const msg = el('p', { class: 'msg', 'aria-live': 'polite' });
-  const say = t => { msg.textContent = t || ''; };
   const rows = el('div', { class: 'lrows' });
-  const items = sortList(key, getLists()[key].slice());
-  const save = () => setList(key, items);
-  const dupe = (v, except) => items.some((x, i) => i !== except && x.toLowerCase() === v.toLowerCase());
-
+  const msg = el('p', { class: 'msg', 'aria-live': 'polite' });
+  const inp = el('input', { type: 'text', placeholder: 'Nová položka…', 'aria-label': 'Nová položka: ' + def.title, autocomplete: 'off' });
+  const dup = (arr, val, skip) => arr.findIndex((x, i) => i !== skip && x.toLowerCase() === val.toLowerCase()) >= 0;
   function draw() {
-    rows.replaceChildren();
-    if (!items.length) rows.append(el('p', { class: 'muted', text: 'Seznam je prázdný.' }));
-    items.forEach((v, i) => {
-      const inp = el('input', { class: 'in', type: 'text', value: v, autocomplete: 'off', 'aria-label': `${def.title}: ${v}` });
-      inp.addEventListener('change', () => {
-        const nv = inp.value.trim();
-        if (!nv) { say('Prázdnou položku nelze uložit.'); inp.value = items[i]; return; }
-        if (dupe(nv, i)) { say(`Položka „${nv}“ už v seznamu je.`); inp.value = items[i]; return; }
-        items[i] = nv;
-        const before = items.slice();
-        sortList(key, items);
-        save(); say('');
-        if (before.some((x, k) => x !== items[k])) draw();
+    const items = getLists()[key];
+    rows.textContent = '';
+    items.forEach((val, idx) => {
+      const ri = el('input', { type: 'text', value: val, 'aria-label': 'Položka ' + val, autocomplete: 'off' });
+      ri.addEventListener('change', () => {
+        const nv = ri.value.trim(), all = getLists(), arr = all[key];
+        if (!nv) { msg.textContent = 'Prázdnou položku nelze uložit.'; ri.value = arr[idx]; return; }
+        if (dup(arr, nv, idx)) { msg.textContent = `Položka „${nv}“ už v seznamu je.`; ri.value = arr[idx]; return; }
+        const edited = arr.slice(); edited[idx] = nv;
+        const sorted = def.sort === 'none' ? edited : sortList(key, edited.slice());
+        all[key] = sorted;
+        saveLists(all); msg.textContent = '';
+        if (sorted.join('\u0000') !== edited.join('\u0000')) draw();
       });
-      rows.append(el('div', { class: 'lrow' }, inp,
-        el('button', {
-          class: 'btn danger icon-only', type: 'button', 'aria-label': 'Smazat položku ' + v, title: 'Smazat',
-          onclick: () => { items.splice(i, 1); save(); say(''); draw(); }
-        }, icon('trash'))));
+      rows.append(el('div', { class: 'lrow' }, ri,
+        el('button', { type: 'button', class: 'btn small icon-only danger', 'aria-label': 'Smazat položku ' + val, title: 'Smazat položku',
+          onclick: () => { const all = getLists(); all[key].splice(idx, 1); saveLists(all); msg.textContent = ''; draw(); } }, icon('trash'))));
     });
   }
-  draw();
-
-  const addIn = el('input', { class: 'in', type: 'text', placeholder: 'Nová položka…', autocomplete: 'off', 'aria-label': 'Nová položka do seznamu ' + def.title });
-  const form = el('form', { class: 'ladd' }, addIn, el('button', { class: 'btn', type: 'submit' }, 'Přidat'));
-  form.addEventListener('submit', e => {
+  function add(e) {
     e.preventDefault();
-    const v = addIn.value.trim();
-    if (!v) { say('Prázdnou položku nelze uložit.'); addIn.focus(); return; }
-    if (dupe(v, -1)) { say(`Položka „${v}“ už v seznamu je.`); addIn.focus(); return; }
-    items.push(v);
-    sortList(key, items);
-    save(); say('');
-    draw();
-    addIn.value = '';
-    addIn.focus();
-  });
-
-  const reset = el('button', {
-    class: 'btn small', type: 'button',
-    onclick: () => {
-      if (!confirm(`Obnovit výchozí hodnoty seznamu „${def.title}“?`)) return;
-      items.length = 0;
-      items.push(...sortList(key, def.def.slice()));
-      save(); say(''); draw();
-    }
-  }, 'Výchozí');
-
-  return el('section', { class: 'panel', 'data-list': key },
-    el('h3', { text: def.title }),
-    el('p', { class: 'hint', text: def.hint }),
-    rows, form,
-    el('div', { class: 'lfoot' }, msg, reset));
+    const val = inp.value.trim(), all = getLists();
+    if (!val) { msg.textContent = 'Prázdnou položku nelze uložit.'; inp.focus(); return; }
+    if (dup(all[key], val, -1)) { msg.textContent = `Položka „${val}“ už v seznamu je.`; inp.focus(); return; }
+    all[key].push(val); sortList(key, all[key]); saveLists(all);
+    inp.value = ''; msg.textContent = ''; draw(); inp.focus();
+  }
+  draw();
+  return el('div', { class: 'panel', 'data-list': key },
+    el('h3', null, def.title), el('p', { class: 'hint' }, def.hint), rows,
+    el('form', { class: 'ladd', onsubmit: add }, inp, el('button', { type: 'submit', class: 'btn' }, 'Přidat')),
+    msg,
+    el('div', { class: 'lfoot' }, el('button', { type: 'button', class: 'btn small', onclick: () => {
+      if (!confirm('Obnovit výchozí hodnoty seznamu „' + def.title + '“?')) return;
+      const all = getLists(); all[key] = def.def.slice(); saveLists(all); msg.textContent = ''; draw();
+    } }, 'Výchozí')));
 }
 
-function renderSettings() {
-  const wrap = el('div', { class: 'detail' });
-  wrap.append(
-    el('section', { class: 'panel' },
-      el('h3', { text: 'Vzhled' }),
-      seg('theme', [
-        { value: 'auto', label: 'Auto', icon: 'auto' },
-        { value: 'light', label: 'Světlý', icon: 'sun' },
-        { value: 'dark', label: 'Tmavý', icon: 'moon' }
-      ], getTheme(), applyTheme, 'Vzhled aplikace'),
-      el('p', { class: 'muted small-txt', style: 'margin-top:8px', text: 'Auto se řídí nastavením zařízení.' })),
-    el('p', { class: 'muted', style: 'margin:4px 2px 12px', text: 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u obvodů.' }));
-  for (const k of LIST_KEYS) wrap.append(listPanel(k));
-  wrap.append(el('p', { class: 'foot', text: 'Revizní deník · verze 4' }));
-  $('setView').replaceChildren(wrap);
-}
-
-/* ================= Záloha ================= */
-let bkFile = null;
-const bkMsg = t => { $('bkMsg').textContent = t || ''; };
-function setBkBusy(b) { for (const id of ['bkCreate', 'bkCreateStruct']) $(id).disabled = b; }
-
+/* ---------- záloha ---------- */
+let pendingFile = null;
+const bkMsg = t => { $('#bkMsg').textContent = t; };
+const mb = bytes => (bytes / 1048576).toFixed(1).replace('.', ',');
 async function openBackup() {
-  await flush();
-  bkFile = null;
-  $('bkReady').hidden = true;
-  bkMsg('');
-  setBkBusy(false);
-  const base = `Položek: ${nodes.size}, fotografií: ${totalPhotos}.`;
-  const tail = ' Součástí zálohy jsou i seznamy voleb a náčrt. Data jsou uložena jen v tomto zařízení – zálohuj je pravidelně.';
-  $('bkInfo').textContent = base + tail;
-  $('dlgBackup').showModal();
+  flush();
+  pendingFile = null; $('#bkReady').hidden = true; bkMsg('');
+  $('#dlgBackup').showModal();
   try {
-    if (navigator.storage && navigator.storage.estimate) {
-      const e = await navigator.storage.estimate();
-      if (e && e.usage != null) {
-        const mb = (e.usage / 1048576).toFixed(1).replace('.', ',');
-        $('bkInfo').textContent = `${base} Využito přibližně ${mb} MB.${tail}`;
-      }
-    }
-  } catch (e) { /* ignore */ }
+    const tx = db.transaction('photos');
+    const cnt = await reqP(tx.objectStore('photos').count());
+    let text = `Položek: ${nodes.size}, fotografií: ${cnt}.`;
+    try {
+      if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); if (e && e.usage) text += ` Využito přibližně ${mb(e.usage)} MB.`; }
+    } catch (e) {}
+    $('#bkInfo').textContent = text + ' Součástí zálohy jsou i seznamy voleb a náčrt. Data jsou uložena jen v tomto zařízení – zálohuj je pravidelně.';
+  } catch (e) { $('#bkInfo').textContent = 'Počet položek se nepodařilo zjistit.'; }
 }
-
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(blob);
-  });
-}
-function dataUrlToBlob(u) {
-  const i = u.indexOf(',');
-  const mime = (u.slice(5, i).split(';')[0]) || 'image/jpeg';
-  const bin = atob(u.slice(i + 1));
-  const arr = new Uint8Array(bin.length);
-  for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
-  return new Blob([arr], { type: mime });
-}
-const pad2 = v => String(v).padStart(2, '0');
-
-async function buildBackup(withPhotos) {
-  setBkBusy(true);
-  $('bkReady').hidden = true;
-  bkFile = null;
-  bkMsg('Vytvářím soubor…');
+const pad2 = n => String(n).padStart(2, '0');
+function dateStamp() { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+async function createBackup(withPhotos) {
+  pendingFile = null; $('#bkReady').hidden = true; bkMsg('Vytvářím soubor…');
+  const btns = [$('#bkCreate'), $('#bkCreateStruct')]; btns.forEach(b => b.disabled = true);
   try {
     await flush();
-    const dr = Draw.data();
-    const parts = ['{"app":"reviznik","version":2,"exportedAt":' + Date.now() +
-      ',"nodes":' + JSON.stringify([...nodes.values()]) +
-      ',"settings":' + JSON.stringify(getLists()) +
-      ',"drawing":' + JSON.stringify({ strokes: dr.strokes, updatedAt: dr.updatedAt }) +
-      ',"photos":['];
+    const parts = ['{"app":"reviznik","version":2,"exportedAt":' + Date.now() + ',"nodes":' + JSON.stringify([...nodes.values()]) +
+      ',"settings":' + JSON.stringify(getLists()) + ',"drawing":' + JSON.stringify(Draw.data()) + ',"photos":['];
     if (withPhotos) {
-      const keys = await rq(db.transaction('photos').objectStore('photos').getAllKeys());
-      let first = true;
+      const keys = await reqP(db.transaction('photos').objectStore('photos').getAllKeys());
       for (let i = 0; i < keys.length; i++) {
         bkMsg(`Vytvářím soubor… ${i + 1}/${keys.length}`);
-        const rec = await rq(db.transaction('photos').objectStore('photos').get(keys[i]));
-        if (!rec) continue;
-        const data = await blobToDataUrl(rec.blob);
-        parts.push((first ? '' : ',') + JSON.stringify({ id: rec.id, nodeId: rec.nodeId, caption: rec.caption || '', createdAt: rec.createdAt, data }));
-        first = false;
+        const r = await reqP(db.transaction('photos').objectStore('photos').get(keys[i]));
+        if (!r) continue;
+        const data = await blobToDataURL(r.blob);
+        parts.push((i ? ',' : '') + JSON.stringify({ id: r.id, nodeId: r.nodeId, caption: r.caption || '', createdAt: r.createdAt, data }));
       }
     }
     parts.push(']}');
-    const d = new Date();
-    const stamp = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    bkFile = new File(parts, `reviznik-${withPhotos ? 'zaloha' : 'struktura'}-${stamp}.json`, { type: 'application/json' });
-    bkMsg(`Soubor je hotový (${(bkFile.size / 1048576).toFixed(1).replace('.', ',')} MB). Pokračuj tlačítkem „2. Uložit / sdílet soubor“.`);
-    $('bkReady').hidden = false;
-  } catch (e) {
-    bkMsg('Vytvoření zálohy se nezdařilo: ' + (e && e.message ? e.message : e));
-  } finally { setBkBusy(false); }
-}
-
-function downloadFile(file) {
-  const url = URL.createObjectURL(file);
-  const a = el('a', { href: url, download: file.name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 15000);
+    pendingFile = new File(parts, (withPhotos ? 'reviznik-zaloha-' : 'reviznik-struktura-') + dateStamp() + '.json', { type: 'application/json' });
+    $('#bkReady').hidden = false;
+    bkMsg(`Soubor je hotový (${mb(pendingFile.size)} MB). Uložíš nebo sdílíš ho tlačítkem „2. Uložit / sdílet soubor“.`);
+  } catch (e) { bkMsg('Vytvoření souboru se nezdařilo: ' + e.message); }
+  finally { btns.forEach(b => b.disabled = false); }
 }
 async function shareBackup() {
-  if (!bkFile) return;
-  try {
-    if (navigator.canShare && navigator.canShare({ files: [bkFile] })) {
-      await navigator.share({ files: [bkFile], title: bkFile.name });
-    } else downloadFile(bkFile);
-  } catch (e) {
-    if (e && e.name === 'AbortError') return;
-    downloadFile(bkFile);
+  const f = pendingFile;
+  if (!f) return;
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: f.name }); }
+    catch (e) { if (e && e.name !== 'AbortError') bkMsg('Sdílení se nezdařilo: ' + e.message); }
+    return;
   }
+  const url = URL.createObjectURL(f);
+  const a = el('a', { href: url, download: f.name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-
-function normNode(x) {
-  if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !TYPE_NAMES[x.type]) return null;
-  const n = {
-    id: x.id, parentId: typeof x.parentId === 'string' ? x.parentId : null, type: x.type,
-    name: String(x.name == null ? '' : x.name), description: String(x.description == null ? '' : x.description),
-    createdAt: Number(x.createdAt) || Date.now(), updatedAt: Number(x.updatedAt) || 0
-  };
-  if (x.type === 'circuit') {
-    const d = defaultDevice(), s = x.device || {};
-    for (const k of Object.keys(d)) if (s[k] != null) d[k] = String(s[k]);
-    if (d.kind !== 'rcbo') d.kind = 'mcb';
-    n.device = d;
-  }
-  return n;
+function dataUrlToBlob(s) {
+  const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(s || '');
+  if (!m) throw new Error('Neplatná fotografie v záloze.');
+  const bin = atob(m[3]), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: m[1] || 'image/jpeg' });
 }
-
-async function importBackup(file) {
+async function importFile(file) {
   bkMsg('');
-  let data;
-  try { data = JSON.parse(await file.text()); } catch (e) { data = null; }
-  if (!data || data.app !== 'reviznik' || !Array.isArray(data.nodes)) { bkMsg('Soubor není záloha této aplikace.'); return; }
+  let data = null;
+  try { data = JSON.parse(await file.text()); } catch (e) {}
+  if (!data || typeof data !== 'object' || data.app !== 'reviznik' || !Array.isArray(data.nodes)) { bkMsg('Soubor není záloha této aplikace.'); return; }
   if (!confirm('Načíst data ze souboru? Nové položky se přidají. U existujících položek se použije novější verze, nic se nemaže.')) return;
-  setBkBusy(true);
+  bkMsg('Načítám…');
   try {
     await flush();
-    let added = 0, updated = 0, kept = 0, photosNew = 0, listsNew = 0, drawingReplaced = false;
-
-    // uzly
-    const toPut = [];
-    for (const raw of data.nodes) {
-      const n = normNode(raw);
-      if (!n) continue;
-      const ex = nodes.get(n.id);
-      if (!ex) { toPut.push(n); added++; }
-      else if (n.updatedAt > (ex.updatedAt || 0)) { toPut.push(n); updated++; }
+    let added = 0, updated = 0, kept = 0, newPhotos = 0, newOpts = 0, sketch = false;
+    const writes = [];
+    for (const x of data.nodes) {
+      if (!x || !x.id || !TYPE_NAME[x.type]) continue;
+      const n = normalizeNode(x), loc = nodes.get(n.id);
+      if (!loc) { writes.push(n); added++; }
+      else if (n.updatedAt > (loc.updatedAt || 0)) { writes.push(n); updated++; }
       else kept++;
     }
-    if (toPut.length) {
-      const tx = db.transaction('nodes', 'readwrite');
-      const done = txDone(tx);
-      const st = tx.objectStore('nodes');
-      toPut.forEach(n => st.put(n));
-      await done;
-      toPut.forEach(n => nodes.set(n.id, n));
+    const have = new Set(await reqP(db.transaction('photos').objectStore('photos').getAllKeys()));
+    const photoWrites = [];
+    for (const p of Array.isArray(data.photos) ? data.photos : []) {
+      if (!p || !p.id || have.has(p.id)) continue;
+      try { photoWrites.push({ id: String(p.id), nodeId: String(p.nodeId), caption: String(p.caption || ''), createdAt: p.createdAt || Date.now(), blob: dataUrlToBlob(p.data) }); have.add(p.id); newPhotos++; } catch (e) {}
     }
-
-    // fotky
-    if (Array.isArray(data.photos)) {
-      for (const p of data.photos) {
-        if (!p || typeof p.id !== 'string' || typeof p.nodeId !== 'string' || typeof p.data !== 'string') continue;
-        if (!nodes.has(p.nodeId)) continue;
-        try {
-          const tx = db.transaction('photos', 'readwrite');
-          const done = txDone(tx);
-          const st = tx.objectStore('photos');
-          const ex = await rq(st.getKey(p.id));
-          if (ex === undefined) {
-            st.put({ id: p.id, nodeId: p.nodeId, blob: dataUrlToBlob(p.data), caption: String(p.caption || ''), createdAt: Number(p.createdAt) || Date.now() });
-            photosNew++;
-          }
-          await done;
-        } catch (e) { /* jednu vadnou fotku přeskoč */ }
-      }
-    }
-
-    // seznamy
+    const tx = db.transaction(['nodes', 'photos'], 'readwrite');
+    writes.forEach(n => tx.objectStore('nodes').put(n));
+    photoWrites.forEach(p => tx.objectStore('photos').put(p));
+    await txDone(tx);
     if (data.settings && typeof data.settings === 'object') {
-      const cur = getLists();
-      for (const k of LIST_KEYS) {
-        const inc = data.settings[k];
-        if (!Array.isArray(inc)) continue;
-        let changed = false;
-        for (const v0 of inc) {
-          const v = String(v0).trim();
-          if (!v || cur[k].some(x => x.toLowerCase() === v.toLowerCase())) continue;
-          cur[k].push(v); listsNew++; changed = true;
+      const lists = getLists();
+      for (const key in LIST_DEFS) {
+        const inc = Array.isArray(data.settings[key]) ? data.settings[key] : [];
+        for (const raw of inc) {
+          const v = String(raw).trim();
+          if (v && !lists[key].some(x => x.toLowerCase() === v.toLowerCase())) { lists[key].push(v); newOpts++; }
         }
-        if (changed) setList(k, sortList(k, cur[k]));
+        sortList(key, lists[key]);
       }
+      if (newOpts) saveLists(lists);
     }
-
-    // náčrt
-    if (data.drawing) drawingReplaced = Draw.mergeFrom(data.drawing);
-
+    if (data.drawing) sketch = Draw.mergeFrom(data.drawing);
     await loadAll();
-    let m = `Hotovo. Nových položek: ${added}, aktualizovaných: ${updated}, ponechaných (místní je novější): ${kept}, nových fotografií: ${photosNew}.`;
-    if (listsNew) m += ` Nových voleb v seznamech: ${listsNew}.`;
-    if (drawingReplaced) m += ' Náčrt byl nahrazen novějším.';
-    bkMsg(m);
-    route();
-  } catch (e) {
-    bkMsg('Načtení se nezdařilo: ' + (e && e.message ? e.message : e));
-  } finally { setBkBusy(false); }
+    refreshDatalists(); refreshView();
+    bkMsg(`Hotovo. Nových položek: ${added}, aktualizovaných: ${updated}, ponechaných (místní je novější): ${kept}, nových fotografií: ${newPhotos}.` +
+      (newOpts ? ` Nových voleb v seznamech: ${newOpts}.` : '') + (sketch ? ' Náčrt byl nahrazen novějším.' : ''));
+  } catch (e) { bkMsg('Načtení se nezdařilo: ' + e.message); }
 }
 
-/* ================= Inicializace ================= */
+/* ---------- inicializace ---------- */
+function buildShell() {
+  const tab = (id, ic, label) => el('button', { type: 'button', class: 'tab', id, 'aria-label': label, title: label,
+    onclick: () => nav(id === 'tabRev' ? lastTreeHash : id === 'tabDraw' ? '#/kresleni' : '#/nastaveni') }, icon(ic));
+  $('#app').append(
+    el('header', { class: 'topbar' }, el('h1', { id: 'topTitle' }, 'RevHelper'), el('div', { id: 'topActions' })),
+    el('main', { class: 'views' },
+      el('section', { id: 'shell', 'data-show': 'tree' },
+        el('aside', { id: 'treePane', 'aria-label': 'Strom objektů' }, el('div', { id: 'treeScroll' })),
+        el('section', { id: 'detailPane', 'aria-label': 'Detail položky' })),
+      el('section', { id: 'drawView', hidden: true, 'aria-label': 'Kreslení' }),
+      el('section', { id: 'setView', hidden: true, 'aria-label': 'Nastavení' })),
+    el('nav', { class: 'tabbar', 'aria-label': 'Hlavní navigace' },
+      tab('tabRev', 'outlet', 'Revize – strom objektů'), tab('tabDraw', 'flash', 'Kreslení obvodu'), tab('tabSet', 'gear', 'Nastavení')));
+}
 function wireDialogs() {
-  $('addForm').addEventListener('submit', submitAdd);
-  $('addCancel').addEventListener('click', () => $('dlgAdd').close());
-
-  $('pvClose').addEventListener('click', () => $('dlgPhoto').close());
-  $('pvPrev').addEventListener('click', () => stepViewer(-1));
-  $('pvNext').addEventListener('click', () => stepViewer(1));
-  $('pvDelete').addEventListener('click', deleteViewerPhoto);
-  $('dlgPhoto').addEventListener('keydown', e => {
-    if (e.target === $('pvCaption')) return;
-    if (e.key === 'ArrowLeft') stepViewer(-1);
-    else if (e.key === 'ArrowRight') stepViewer(1);
+  $('#addForm').addEventListener('submit', submitAdd);
+  $('#addCancel').addEventListener('click', () => $('#dlgAdd').close());
+  $('#bkClose').addEventListener('click', () => $('#dlgBackup').close());
+  $('#bkCreate').addEventListener('click', () => createBackup(true));
+  $('#bkCreateStruct').addEventListener('click', () => createBackup(false));
+  $('#bkShare').addEventListener('click', shareBackup);
+  $('#bkImport').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await importFile(f); e.target.value = ''; });
+  $('#fileCamera').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
+  $('#fileGallery').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
+  const dp = $('#dlgPhoto');
+  $('#pvClose').addEventListener('click', () => dp.close());
+  $('#pvPrev').addEventListener('click', () => pvMove(-1));
+  $('#pvNext').addEventListener('click', () => pvMove(1));
+  $('#pvDelete').addEventListener('click', pvDelete);
+  $('#pvCaption').addEventListener('input', () => { pv.dirty = true; });
+  dp.addEventListener('close', async () => {
+    try { await pvSaveCaption(); } catch (e) {}
+    if (pv.url) { URL.revokeObjectURL(pv.url); pv.url = null; }
+    $('#pvImg').removeAttribute('src');
+    if (selId) await renderPhotos(selId);
+    renderTree();
   });
-  $('dlgPhoto').addEventListener('close', async () => {
-    await saveCaption();
-    if (vUrl) { URL.revokeObjectURL(vUrl); vUrl = null; }
-    $('pvImg').removeAttribute('src');
-    vList = [];
-    if (view === 'tree' && detailId) refreshPhotos();
-  });
-
-  $('bkCreate').addEventListener('click', () => buildBackup(true));
-  $('bkCreateStruct').addEventListener('click', () => buildBackup(false));
-  $('bkShare').addEventListener('click', shareBackup);
-  $('bkClose').addEventListener('click', () => $('dlgBackup').close());
-  $('bkImport').addEventListener('change', async e => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (f) await importBackup(f);
-  });
-
-  for (const id of ['fileCamera', 'fileGallery']) {
-    $(id).addEventListener('change', e => {
-      const files = Array.from(e.target.files || []);
-      e.target.value = '';
-      addPhotos(files, photoTarget || detailId);
-    });
-  }
-}
-
-function showFatal(e) {
-  const v = document.querySelector('.views');
-  v.replaceChildren(el('div', { class: 'fatal', 'aria-live': 'polite' },
-    el('p', { text: 'Nepodařilo se otevřít úložiště: ' + (e && e.message ? e.message : e) }),
-    el('p', { class: 'muted', text: 'V Safari nesmí být zapnutý soukromý režim.' })));
 }
 
 async function init() {
   buildShell();
-  updateMetaTheme();
-  Draw.build($('drawView'));
-  try {
-    await openDb();
-    await loadAll();
-  } catch (e) { showFatal(e); return; }
-  try {
-    const rec = await rq(db.transaction('drawings').objectStore('drawings').get('main'));
-    Draw.load(rec);
-  } catch (e) { /* prázdný náčrt */ }
   wireDialogs();
-  window.addEventListener('hashchange', route);
-  window.addEventListener('pagehide', () => { flush(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  const onScheme = () => { updateMetaTheme(); Draw.redraw(); };
-  if (mq.addEventListener) mq.addEventListener('change', onScheme); else if (mq.addListener) mq.addListener(onScheme);
-  route();
+  Draw.build($('#drawView'));
+  applyTheme(getTheme());
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(getTheme()));
+  refreshDatalists();
+  try {
+    await openDB();
+    await loadAll();
+    Draw.load(await reqP(db.transaction('drawings').objectStore('drawings').get('main')));
+  } catch (e) {
+    $('#treeScroll').append(el('div', { class: 'empty' }, el('p', { class: 'e1' }, 'Nepodařilo se otevřít úložiště: ' + (e && e.message || e)), el('p', null, 'V Safari nesmí být zapnutý soukromý režim.')));
+    return;
+  }
+  addEventListener('hashchange', () => route());
+  addEventListener('pagehide', () => { flush(); revokeThumbs(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  route(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 init();

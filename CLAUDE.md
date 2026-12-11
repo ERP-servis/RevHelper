@@ -1,0 +1,32 @@
+# RevHelper (PWA)
+
+PWA pro revizní techniky elektroinstalací. Čisté HTML + CSS + vanilla JS, bez frameworků, bez build kroku, bez externích zdrojů, celé rozhraní česky. Plné zadání: `docs/ZADANI.md` (je závazné, včetně kapitoly 15 „Známé nástrahy“).
+
+## Soubory
+index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, routing), draw.js (karta Kreslení, globální `Draw`), sw.js, manifest.webmanifest, 3 PNG ikony. Pořadí skriptů: draw.js, pak app.js. draw.js používá globály z app.js (`el`, `icon`, `db`, `txDone`) až za běhu.
+
+## Pravidla
+- Cesty jen relativní (běží i v podsložce). Žádné CDN a externí zdroje.
+- Uživatelská data nikdy přes `innerHTML` (jediná výjimka: statické SVG v `icon()`). Používat `el()` / `textContent`.
+- `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
+- IndexedDB `reviznik-db` v2 (stores nodes, photos+index nodeId, drawings). Upgrade vytváří jen chybějící stores.
+- Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v4.
+- Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
+
+## Rozhodnutí tam, kde zadání mlčelo
+- „+ Přidat“ v detailu položku jen vloží do seznamu Obsah (neotevře ji). „+ Budova“ a „+“ ve stromu: široké rozložení položku otevře, úzké jen překreslí strom.
+- `lastTreeHash` se navíc drží v `sessionStorage` (přežije reload).
+- Foto se ukládá k položce, u které se stiskl „Vyfotit“ / „Z galerie“ (fallback na otevřený detail).
+- Šipky v prohlížeči fotek jsou na krajích neaktivní. Fit náčrtu je omezen na měřítko max. 3.
+
+## Testy
+`tests/test.js` (Playwright, Chrome): vytvoření stromu, jistič / RCBO, fotky, kreslení včetně dvouprstého gesta, nastavení, záloha a import do čistého profilu, kaskádové mazání. Běží ve 4 kombinacích (1280×800 a 390×844, světlý a tmavý). Poslední běh: 266 kontrol, 0 selhání.
+
+Spuštění: `python3 tests/make_test_image.py`, pak `python3 -m http.server 8123` v kořeni repozitáře (druhý terminál), pak `npm i playwright` a `node tests/test.js`. Volitelně `BASE_URL`, `CHROME_PATH`. Test zapisuje do `/tmp` (zálohy, screenshoty ve `/tmp/shots`, které musí existovat).
+
+## Nasazení
+GitHub Pages z větve `main` (kořen), HTTPS je nutné pro service worker. Úložiště je vázané na origin, takže při změně adresy bude aplikace prázdná (nejdřív záloha). Repozitář je `ERP-servis/RevHelper`.
+
+## Neověřeno (čeká na test na iPhonu)
+Fotoaparát (`capture`) a orientace fotek, sdílení souboru (`navigator.share`), standalone režim a safe-area, dvouprstá gesta v Safari (zoom stránky?), offline po instalaci na plochu, aktualizace service workeru, `storage.persist()`, klávesnice a zoom při psaní, Safari a Edge obecně.
