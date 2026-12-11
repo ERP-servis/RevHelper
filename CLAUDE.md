@@ -3,7 +3,7 @@
 PWA pro revizní techniky elektroinstalací. Čisté HTML + CSS + vanilla JS, bez frameworků, bez build kroku, bez externích zdrojů, celé rozhraní česky. Plné zadání: `docs/ZADANI.md` (je závazné, včetně kapitoly 15 „Známé nástrahy“).
 
 ## Soubory
-index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, routing), draw.js (karta Kreslení, globální `Draw`), sw.js, manifest.webmanifest, 3 PNG ikony. Pořadí skriptů: draw.js, pak app.js. draw.js používá globály z app.js (`el`, `icon`, `db`, `txDone`) až za běhu.
+index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, routing), draw.js (karta Hromosvod – náčrt, globální `Draw`), sw.js, manifest.webmanifest, 3 PNG ikony. Pořadí skriptů: draw.js, pak app.js. draw.js používá globály z app.js (`el`, `icon`, `db`, `txDone`) až za běhu.
 
 ## Pravidla
 - Cesty jen relativní (běží i v podsložce). Žádné CDN a externí zdroje.
@@ -11,11 +11,17 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v2 (stores nodes, photos+index nodeId, drawings). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v5. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v7. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
-## Rozhodnutí tam, kde zadání mlčelo
-- „+ Přidat“ v detailu položku jen vloží do seznamu Obsah (neotevře ji). „+ Budova“ a „+“ ve stromu: široké rozložení položku otevře, úzké jen překreslí strom.
+## Změny proti původnímu zadání (verze 6 a 7)
+- Karta „Kreslení“ je přejmenovaná na **Hromosvod** (titulek, `aria-label` záložky, hash `#/hromosvod`; starý `#/kresleni` funguje jako alias). Obsahuje přepínač **Náčrt / Svody (n)**.
+- Náčrt (půdorys budovy, vedení hromosvodu na střeše, pozice svodů) má nástroje **Pero** (volný pohyb), **Úsečka** (tažení od bodu k bodu, přichytává se ke koncům existujících čar a k úhlům po 45°), Guma, Posun. Úsečka je tah se dvěma body, takže guma, zpět/znovu i záloha fungují beze změny. Volba barvy/tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečku).
+- **Seznam svodů**: pořadové číslo + zemní odpor [Ω] (volný text), v `drawings` pod id `svody` ({items:[{id,no,r}], updatedAt}), bez změny verze DB. Záloha má klíč `svody`; při načtení vyhrává novější `updatedAt` (stejně jako náčrt).
+- Pole Výrobce / Typ chrániče / Jmenovitý proud používají vlastní rozbalovací seznam (`combo()` v app.js, tlačítko ▾) místo `<datalist>`, který ukazoval jen položky podle už zadaného textu. Nabídka se bere ze seznamů v Nastavení, lze psát i jinou hodnotu.
+- **Fotky:** uložené v původním rozlišení a kvalitě (originální soubor, bez zmenšení; ne-JPEG/PNG/WebP se převede na JPEG 0,95) + malý náhled `thumb` (max 480 px) pro mřížku (chybějící se dogenerují na pozadí). **Tlačítko „Vyfotit“ otevře fotoaparát přímo v aplikaci** (`getUserMedia`, živý náhled **16:9**, žádá nejvyšší rozlišení zařízení, snímky se ořezávají na střed 16:9, na výšku 9:16, a ukládají jako JPEG 0,92; dialog `#dlgCamera` zůstává otevřený pro další snímky). Když kamera není dostupná nebo ji uživatel zamítne, použije se systémový fotoaparát (`#fileCamera`) a snímek se ořízne na 16:9. „Z galerie“ ořez nedělá, fotky zůstávají v původním poměru. Záloha obsahuje jen originály.
+
+## Rozhodnutí tam, kde zadání mlčelo- „+ Přidat“ v detailu položku jen vloží do seznamu Obsah (neotevře ji). „+ Budova“ a „+“ ve stromu: široké rozložení položku otevře, úzké jen překreslí strom.
 - `lastTreeHash` se navíc drží v `sessionStorage` (přežije reload).
 - Foto se ukládá k položce, u které se stiskl „Vyfotit“ / „Z galerie“ (fallback na otevřený detail).
 - Šipky v prohlížeči fotek jsou na krajích neaktivní. Fit náčrtu je omezen na měřítko max. 3.

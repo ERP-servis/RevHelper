@@ -20,10 +20,6 @@ try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') 
 <body>
 <div id="app"></div>
 
-<datalist id="dlManu"></datalist>
-<datalist id="dlRated"></datalist>
-<datalist id="dlRcd"></datalist>
-
 <dialog id="dlgAdd" aria-labelledby="addTitle">
   <form id="addForm" autocomplete="off">
     <h2 id="addTitle">Nová položka</h2>
@@ -48,6 +44,18 @@ try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') 
     <button type="button" class="pv-nav next" id="pvNext" aria-label="Další fotografie">›</button>
   </div>
   <input id="pvCaption" type="text" placeholder="Popisek fotky (nepovinné)" aria-label="Popisek fotky">
+</dialog>
+
+<dialog id="dlgCamera" class="photo-dlg" aria-label="Fotoaparát">
+  <div class="pv-top">
+    <button type="button" class="btn small" id="camClose">Hotovo</button>
+    <span id="camInfo" aria-live="polite"></span>
+    <span class="pv-spacer"></span>
+  </div>
+  <div class="pv-stage" id="camStage">
+    <div id="camView"><video id="camVideo" playsinline muted autoplay></video></div>
+  </div>
+  <div class="cam-bar"><button type="button" class="cam-shot" id="camShot" aria-label="Vyfotit"></button></div>
 </dialog>
 
 <dialog id="dlgBackup" aria-labelledby="bkTitle">

@@ -125,7 +125,7 @@ async function suite(browser, cfg) {
     const b = await createImageBitmap(recs[0].blob);
     return [b.width, b.height, recs[0].blob.type, recs.length];
   });
-  check(`[${L}] fotka 3000×2000 uložena jako max 1600 px JPEG`, dims[0] === 1600 && dims[1] === 1067 && dims[2] === 'image/jpeg', dims);
+  check(`[${L}] fotka 3000×2000 uložena v původním rozlišení (bez zmenšení)`, dims[0] === 3000 && dims[1] === 2000 && dims[2] === 'image/jpeg', dims);
   check(`[${L}] nadpis „Fotografie (1)“`, (await page.locator('#photoHead').textContent()) === 'Fotografie (1)');
   check(`[${L}] odznak s počtem ve stromu`, (await page.locator('#treeScroll .badge').allTextContents()).join() === '1');
   await page.click('#pgrid .thumb');
@@ -155,7 +155,7 @@ async function suite(browser, cfg) {
   // kreslení
   await page.click('#tabDraw');
   await page.waitForSelector('#drawView canvas');
-  check(`[${L}] titulek Kreslení a žádná tlačítka v liště`, (await page.textContent('#topTitle')) === 'Kreslení' && await page.locator('#topActions button').count() === 0);
+  check(`[${L}] titulek Hromosvod a žádná tlačítka v liště`, (await page.textContent('#topTitle')) === 'Hromosvod' && await page.locator('#topActions button').count() === 0);
   check(`[${L}] aria-current na kartě kreslení`, await page.locator('#tabDraw[aria-current="page"]').count() === 1);
   const box = await page.locator('#drawView canvas').boundingBox();
   const sc = () => page.evaluate(() => Draw.data().strokes.length);
@@ -267,11 +267,16 @@ async function suite(browser, cfg) {
   check(`[${L}] „Revize“ obnovila poslední stromový hash`, page.url().includes('#/n/'));
   await page.reload();
   await page.waitForSelector('#detailPane [aria-label="Riso"]');
+  await page.click('#detailPane [aria-label="Zobrazit nabídku: Jmenovitý proud"]');
+  const ratedOpts = await page.locator('#detailPane .combo-pop [role=option]').allTextContents();
+  await page.keyboard.press('Escape');
+  await page.click('#detailPane [aria-label="Zobrazit nabídku: Výrobce"]');
+  const manuOpts = await page.locator('#detailPane .combo-pop [role=option]').allTextContents();
+  await page.keyboard.press('Escape');
   const dl = await page.evaluate(() => ({
-    rated: [...document.querySelectorAll('#dlRated option')].map(o => o.value),
-    manu: [...document.querySelectorAll('#dlManu option')].map(o => o.value),
     ch: [...document.querySelectorAll('#detailPane select[aria-label="Charakteristika"] option')].map(o => o.value)
   }));
+  dl.rated = ratedOpts; dl.manu = manuOpts;
   check(`[${L}] nové hodnoty v nabídkách obvodu po reloadu`, dl.rated.includes('8') && dl.rated.includes('7,5') && dl.manu.includes('Test2 s.r.o.') && dl.ch.includes('K'), dl);
 
   // záloha

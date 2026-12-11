@@ -318,3 +318,13 @@ Jasně uveď, co jsi **nemohl ověřit** (zejména fotoaparát, sdílení soubor
 1. Všech 9 souborů v jedné složce, zabalených také do `reviznik-pwa.zip`.
 2. Stručný návod (max. 10 řádků): nahrání do podsložky webu přes FTP, přidání na plochu iPhonu (Safari → Sdílet → Přidat na plochu), a upozornění, že data jsou jen v zařízení a je třeba zálohovat.
 3. Seznam toho, co bylo otestováno a co ne.
+
+---
+
+## 18. Změny po prvním vydání (verze 6), mají přednost před textem výše
+
+- Karta 2 se jmenuje **Hromosvod** (ne Kreslení). Obsahuje přepínač Náčrt / Svody. Nadpis horní lišty „Hromosvod“, `aria-label` záložky „Hromosvod“, hash `#/hromosvod`.
+- Náčrt: nástroje Pero (volně), **Úsečka**, Guma, Posun; úsečka se přichytává ke koncům čar a po 45°.
+- **Seznam svodů**: pořadové číslo a zemní odpor [Ω], záznam `drawings/svody`, součást zálohy (klíč `svody`).
+- Výrobce, Typ chrániče a Jmenovitý proud: vlastní rozbalovací seznam (tlačítko ▾) místo `<datalist>`.
+- Fotky: **původní rozlišení bez zmenšení** (kap. 9.3 už neplatí), plus malý náhled pro mřížku. „Vyfotit“ otevírá fotoaparát v aplikaci s náhledem **16:9** (nejvyšší dostupné rozlišení, ořez na střed 16:9); bez kamery se použije systémový fotoaparát a snímek se ořízne na 16:9. „Z galerie“ ořez nedělá.

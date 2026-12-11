@@ -11,9 +11,11 @@ const Draw = (() => {
   const btns = { tools: {}, colors: {}, widths: {}, undo: null, redo: null, fit: null, clear: null };
   let strokes = [], updatedAt = 0, undo = [], redo = [];
   let view = { s: 1, x: 0, y: 0 };
-  let prefs = { tool: 'pen', color: 'ink', width: 4 };
+  let prefs = { tool: 'pen', drawTool: 'pen', color: 'ink', width: 4 };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('drawPrefs')) || {}); } catch (e) {}
-  if (!['pen', 'erase', 'pan'].includes(prefs.tool)) prefs.tool = 'pen';
+  if (!['pen', 'line', 'erase', 'pan'].includes(prefs.tool)) prefs.tool = 'pen';
+  if (prefs.drawTool !== 'line') prefs.drawTool = 'pen';
+  if (prefs.tool === 'pen' || prefs.tool === 'line') prefs.drawTool = prefs.tool;
   if (prefs.color !== 'ink' && !COLORS[prefs.color]) prefs.color = 'ink';
   if (!WIDTHS.includes(prefs.width)) prefs.width = 4;
 
@@ -30,8 +32,12 @@ const Draw = (() => {
   function build(container) {
     const tb = el('div', { class: 'dtools', role: 'toolbar', 'aria-label': 'Nástroje kreslení' });
     const grp = (...k) => el('div', { class: 'dgrp' }, ...k);
-    const tool = (t, label, ic) => (btns.tools[t] = el('button', { type: 'button', class: 'dbtn', 'aria-label': label, title: label, 'aria-pressed': 'false', onclick: () => setTool(t) }, icon(ic)));
-    tb.append(grp(tool('pen', 'Pero', 'pen'), tool('erase', 'Guma (maže celé čáry)', 'eraser'), tool('pan', 'Posun plátna', 'move')));
+    const tool = (t, label, ic, title) => (btns.tools[t] = el('button', { type: 'button', class: 'dbtn', 'aria-label': label, title: title || label, 'aria-pressed': 'false', onclick: () => setTool(t) }, icon(ic)));
+    tb.append(grp(
+      tool('pen', 'Pero', 'pen', 'Pero – volný pohyb'),
+      tool('line', 'Úsečka', 'line', 'Úsečka – tažením od bodu k bodu (přichytává se ke koncům čar a po 45°)'),
+      tool('erase', 'Guma (maže celé čáry)', 'eraser'),
+      tool('pan', 'Posun plátna', 'move')));
     const cg = grp();
     ['ink', 'brown', 'blue', 'green', 'red'].forEach(c => {
       const dot = el('span', { class: 'dot', style: 'color:' + (c === 'ink' ? 'var(--text)' : COLORS[c]) });
@@ -54,7 +60,10 @@ const Draw = (() => {
     tb.append(grp(btns.undo, btns.redo, btns.fit, btns.clear));
 
     canvas = el('canvas', { 'aria-label': 'Plátno pro náčrt' });
-    hint = el('div', { class: 'dhint' }, el('p', null, 'Kresli myší, prstem nebo perem.'), el('p', null, 'Dva prsty = posun a přiblížení (na PC kolečko myši a pravé tlačítko).'));
+    hint = el('div', { class: 'dhint' },
+      el('p', null, 'Zakresli půdorys, vedení hromosvodu a pozice svodů.'),
+      el('p', null, 'Úsečka = tažením od bodu k bodu. Pero = volná čára myší, prstem nebo perem.'),
+      el('p', null, 'Dva prsty = posun a přiblížení (na PC kolečko myši a pravé tlačítko).'));
     wrap = el('div', { class: 'dwrap' }, canvas, hint);
     container.append(tb, wrap);
     ctx = canvas.getContext('2d');
@@ -80,9 +89,11 @@ const Draw = (() => {
 
   /* ---------- předvolby a tlačítka ---------- */
   function savePrefs() { try { localStorage.setItem('drawPrefs', JSON.stringify(prefs)); } catch (e) {} }
-  function setTool(t) { prefs.tool = t; savePrefs(); refreshBtns(); }
-  function setColor(c) { prefs.color = c; prefs.tool = 'pen'; savePrefs(); refreshBtns(); }
-  function setWidth(w) { prefs.width = w; prefs.tool = 'pen'; savePrefs(); refreshBtns(); }
+  function setTool(t) { prefs.tool = t; if (t === 'pen' || t === 'line') prefs.drawTool = t; savePrefs(); refreshBtns(); }
+  // volba barvy / tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečka)
+  function backToDrawing() { if (prefs.tool === 'erase' || prefs.tool === 'pan') prefs.tool = prefs.drawTool; }
+  function setColor(c) { prefs.color = c; backToDrawing(); savePrefs(); refreshBtns(); }
+  function setWidth(w) { prefs.width = w; backToDrawing(); savePrefs(); refreshBtns(); }
   function refreshBtns() {
     if (!btns.undo) return;
     for (const t in btns.tools) btns.tools[t].setAttribute('aria-pressed', String(prefs.tool === t));
@@ -244,7 +255,7 @@ const Draw = (() => {
     gest = { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
   }
   function cancelAction() {
-    if (mode === 'pen') cur = null;
+    if (mode === 'pen' || mode === 'line') cur = null;
     else if (mode === 'erase') endErase();
     mode = null; panLast = null; refreshBtns(); schedule();
   }
@@ -253,6 +264,11 @@ const Draw = (() => {
     if (mode === 'pen') {
       cur = { c: prefs.color, w: prefs.width, p: toWorld(rec.x, rec.y) };
       lastS = { x: rec.x, y: rec.y };
+      refreshBtns(); schedule();
+    } else if (mode === 'line') {
+      const w = [(rec.x - view.x) / view.s, (rec.y - view.y) / view.s];
+      const s = nearEnd(w[0], w[1]) || [r1(w[0]), r1(w[1])];
+      cur = { c: prefs.color, w: prefs.width, p: [s[0], s[1], s[0], s[1]] };
       refreshBtns(); schedule();
     } else if (mode === 'erase') {
       eraseBase = strokes; lastErase = null;
@@ -284,6 +300,9 @@ const Draw = (() => {
       const p = pos(ev); rec.x = p.x; rec.y = p.y;
       if (mode === 'pen' && cur) {
         if (Math.hypot(p.x - lastS.x, p.y - lastS.y) >= 0.6) { const w = toWorld(p.x, p.y); cur.p.push(w[0], w[1]); lastS = { x: p.x, y: p.y }; schedule(); }
+      } else if (mode === 'line' && cur) {
+        const e2 = lineEnd(p.x, p.y);
+        cur.p[2] = e2[0]; cur.p[3] = e2[1]; schedule();
       } else if (mode === 'erase') {
         eraseTo(p.x, p.y);
       } else if (mode === 'pan' && panLast) {
@@ -297,12 +316,42 @@ const Draw = (() => {
     if (!lock && mode) {
       if (mode === 'pen' && cur) {
         if (e.type !== 'pointercancel') { const st = cur; cur = null; commit(strokes.concat([st])); } else cur = null;
+      } else if (mode === 'line' && cur) {
+        const st = cur; cur = null;
+        const len = Math.hypot(st.p[2] - st.p[0], st.p[3] - st.p[1]) * view.s;
+        if (e.type !== 'pointercancel' && len >= 3) commit(strokes.concat([st]));
       } else if (mode === 'erase') endErase();
       mode = null; panLast = null;
       refreshBtns(); schedule();
     }
     if (ptrs.size < 2) gest = null;
     if (ptrs.size === 0) { lock = false; gest = null; }
+  }
+
+  /* ---------- úsečka: přichytávání ke koncům čar a k úhlům po 45° ---------- */
+  const r1 = v => Math.round(v * 10) / 10;
+  function nearEnd(wx, wy) {
+    const lim = 12 / view.s;
+    let best = null, bd = lim;
+    for (const st of strokes) {
+      const p = st.p, n = p.length;
+      for (const i of [0, n - 2]) {
+        const d = Math.hypot(p[i] - wx, p[i + 1] - wy);
+        if (d <= bd) { bd = d; best = [p[i], p[i + 1]]; }
+      }
+    }
+    return best;
+  }
+  function lineEnd(x, y) {
+    const wx = (x - view.x) / view.s, wy = (y - view.y) / view.s;
+    const e = nearEnd(wx, wy);
+    if (e) return e;
+    const x0 = cur.p[0], y0 = cur.p[1], dx = wx - x0, dy = wy - y0, len = Math.hypot(dx, dy);
+    if (len > 0) {
+      const ang = Math.atan2(dy, dx), step = Math.PI / 4, near = Math.round(ang / step) * step;
+      if (Math.abs(ang - near) < 4 * Math.PI / 180) return [r1(x0 + len * Math.cos(near)), r1(y0 + len * Math.sin(near))];
+    }
+    return [r1(wx), r1(wy)];
   }
 
   /* ---------- guma: maže celé čáry ---------- */

@@ -22,6 +22,7 @@ const ICONS = {
   undo:     S+'<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   redo:     S+'<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
   fit:      S+'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  line:     S+'<path d="M6.2 17.8L17.8 6.2"/><circle cx="5" cy="19" r="1.7"/><circle cx="19" cy="5" r="1.7"/></svg>',
 };
 function icon(name, cls) {
   const s = document.createElement('span');
@@ -58,7 +59,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 5;
+const VERSION = 7;
 const BUILD_DATE = '11. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -166,12 +167,7 @@ function getLists() {
   for (const k in LIST_DEFS) out[k] = Array.isArray(s[k]) ? s[k].map(String) : LIST_DEFS[k].def.slice();
   return out;
 }
-function saveLists(l) { try { localStorage.setItem('lists', JSON.stringify(l)); } catch (e) {} refreshDatalists(); }
-function refreshDatalists() {
-  const l = getLists();
-  const fill = (id, arr) => { const d = $('#' + id); d.textContent = ''; arr.forEach(v => d.append(el('option', { value: v }))); };
-  fill('dlManu', l.manufacturers); fill('dlRated', l.rated); fill('dlRcd', l.rcdTypes);
-}
+function saveLists(l) { try { localStorage.setItem('lists', JSON.stringify(l)); } catch (e) {} }
 
 /* ---------- téma ---------- */
 function applyTheme(mode) {
@@ -209,7 +205,7 @@ const go = id => nav(id ? hashFor(id) : '#/');
 
 function parseHash() {
   const h = location.hash || '#/';
-  if (h === '#/kresleni') return { v: 'draw' };
+  if (h === '#/hromosvod' || h === '#/kresleni') return { v: 'draw' };
   if (h === '#/nastaveni') return { v: 'set' };
   const m = h.match(/^#\/n\/(.+)$/);
   if (m) { try { return { v: 'tree', id: decodeURIComponent(m[1]) }; } catch (e) {} }
@@ -226,7 +222,7 @@ function route(force) {
   $('#setView').hidden = r.v !== 'set';
   const cur = { tree: 'tabRev', draw: 'tabDraw', set: 'tabSet' }[r.v];
   document.querySelectorAll('.tabbar .tab').forEach(t => { if (t.id === cur) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
-  $('#topTitle').textContent = { tree: 'RevHelper', draw: 'Kreslení', set: 'Nastavení' }[r.v];
+  $('#topTitle').textContent = { tree: 'RevHelper', draw: 'Hromosvod', set: 'Nastavení' }[r.v];
   const act = $('#topActions'); act.textContent = '';
   if (r.v !== 'draw') Draw.hide();
   if (r.v === 'tree') {
@@ -245,11 +241,75 @@ function route(force) {
     renderTree(); renderDetail();
   } else {
     revokeThumbs();
-    if (r.v === 'draw') Draw.show();
+    if (r.v === 'draw') showHromPane(hromPane);
     else renderSettings();
   }
 }
-function refreshView() { if (parseHash().v === 'tree') { renderTree(); renderDetail(); } else if (parseHash().v === 'set') renderSettings(); }
+function refreshView() {
+  const v = parseHash().v;
+  if (v === 'tree') { renderTree(); renderDetail(); }
+  else if (v === 'set') renderSettings();
+  else if (v === 'draw') renderSvody();
+}
+
+/* ---------- karta Hromosvod: náčrt + seznam svodů ---------- */
+let hromPane = 'sketch';
+let svody = { items: [], updatedAt: 0 };
+let svodyTimer = null;
+function saveSvodyNow() {
+  clearTimeout(svodyTimer); svodyTimer = null;
+  if (!db) return Promise.resolve();
+  const tx = db.transaction('drawings', 'readwrite');
+  tx.objectStore('drawings').put({ id: 'svody', items: svody.items, updatedAt: svody.updatedAt });
+  return txDone(tx).catch(() => {});
+}
+function svodyChanged() {
+  svody.updatedAt = Date.now();
+  clearTimeout(svodyTimer); svodyTimer = setTimeout(saveSvodyNow, 400);
+  updateSvodyTab();
+}
+const cleanSvody = list => (Array.isArray(list) ? list : []).filter(x => x && typeof x === 'object')
+  .map(x => ({ id: String(x.id || uuid()), no: String(x.no == null ? '' : x.no), r: String(x.r == null ? '' : x.r) }));
+function updateSvodyTab() { const t = $('#svodyTab'); if (t) t.textContent = 'Svody (' + svody.items.length + ')'; }
+function showHromPane(which) {
+  hromPane = which;
+  $('#drawPane').hidden = which !== 'sketch';
+  $('#svodyPane').hidden = which !== 'svody';
+  document.querySelectorAll('#hromSeg input').forEach(i => { i.checked = i.value === which; });
+  if (which === 'sketch') Draw.show(); else { Draw.hide(); renderSvody(); }
+}
+function renderSvody() {
+  updateSvodyTab();
+  const p = $('#svodyPane');
+  if (!p) return;
+  p.textContent = '';
+  const items = svody.items.slice().sort((a, b) => (numVal(a.no) - numVal(b.no)) || collator.compare(a.no, b.no));
+  const list = el('div', { class: 'svlist' });
+  const addRow = (it) => {
+    const noIn = el('input', { type: 'text', inputmode: 'numeric', 'aria-label': 'Číslo svodu', value: it.no, autocomplete: 'off' });
+    noIn.addEventListener('input', () => { it.no = noIn.value.trim(); svodyChanged(); });
+    const rIn = el('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Zemní odpor svodu', value: it.r, placeholder: 'Ω', autocomplete: 'off' });
+    rIn.addEventListener('input', () => { it.r = rIn.value.trim(); svodyChanged(); });
+    list.append(el('div', { class: 'svrow' }, noIn, rIn,
+      el('button', { type: 'button', class: 'btn small icon-only danger', 'aria-label': 'Smazat svod ' + it.no, title: 'Smazat svod',
+        onclick: () => { svody.items = svody.items.filter(x => x.id !== it.id); svodyChanged(); renderSvody(); } }, icon('trash'))));
+    return rIn;
+  };
+  items.forEach(addRow);
+  p.append(el('div', { class: 'svwrap' },
+    el('div', { class: 'panel' },
+      el('h3', null, 'Svody hromosvodu'),
+      el('p', { class: 'hint' }, 'Pořadové číslo svodu a naměřený zemní odpor [Ω]. Pozice svodů zakresli v náčrtu.'),
+      items.length ? el('div', { class: 'svhead' }, el('span', null, 'Č. svodu'), el('span', null, 'Zemní odpor [Ω]'), el('span')) : null,
+      items.length ? list : el('p', { class: 'muted', style: 'margin-top:10px' }, 'Zatím žádné svody.'),
+      el('button', { type: 'button', class: 'btn primary block', style: 'margin-top:12px', onclick: () => {
+        const nums = svody.items.map(x => parseInt(x.no, 10)).filter(n => !isNaN(n));
+        const it = { id: uuid(), no: String((nums.length ? Math.max(...nums) : 0) + 1), r: '' };
+        svody.items.push(it); svodyChanged(); renderSvody();
+        const rows = document.querySelectorAll('#svodyPane .svrow');
+        for (const row of rows) if (row.firstChild.value === it.no) { row.children[1].focus(); break; }
+      } }, '+ Přidat svod'))));
+}
 
 /* ---------- strom ---------- */
 function rowMain(n) {
@@ -316,9 +376,38 @@ async function flush() {
 function field(label, control, cls) {
   return el('label', { class: 'fld' + (cls ? ' ' + cls : '') }, el('span', { class: 'flabel' }, label), control);
 }
+/* Pole s vlastním rozbalovacím seznamem (nabídka ze seznamů v Nastavení, lze psát i jinou hodnotu).
+   Vlastní seznam funguje v každém prohlížeči a vždy ukáže celou nabídku, ne jen položky podle už zadaného textu. */
+let openCombo = null;
+function closeCombo() { if (openCombo) { openCombo.pop.hidden = true; openCombo.btn.setAttribute('aria-expanded', 'false'); openCombo = null; } }
+document.addEventListener('pointerdown', e => { if (openCombo && !openCombo.wrap.contains(e.target)) closeCombo(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && openCombo) { const b = openCombo.btn; closeCombo(); b.focus(); } });
+function combo(input, listKey) {
+  const label = input.getAttribute('aria-label');
+  const pop = el('div', { class: 'combo-pop', role: 'listbox', 'aria-label': 'Nabídka: ' + label, hidden: true });
+  const btn = el('button', { type: 'button', class: 'combo-btn', 'aria-label': 'Zobrazit nabídku: ' + label, 'aria-haspopup': 'listbox', 'aria-expanded': 'false' }, '▾');
+  const wrap = el('div', { class: 'combo' }, input, btn, pop);
+  btn.addEventListener('click', () => {
+    if (openCombo && openCombo.pop === pop) { closeCombo(); return; }
+    closeCombo();
+    pop.textContent = '';
+    const items = getLists()[listKey];
+    if (!items.length) pop.append(el('p', { class: 'combo-empty' }, 'Seznam je prázdný. Doplníš ho v Nastavení.'));
+    items.forEach(v => pop.append(el('button', {
+      type: 'button', role: 'option', 'aria-selected': String(v === input.value),
+      onclick: () => { input.value = v; input.dispatchEvent(new Event('input', { bubbles: true })); closeCombo(); }
+    }, v)));
+    pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    openCombo = { wrap, pop, btn };
+    const sel = pop.querySelector('[aria-selected="true"]');
+    if (sel) pop.scrollTop = Math.max(0, sel.offsetTop - 40);
+  });
+  return wrap;
+}
 function revokeThumbs() { thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = []; }
 
 function renderDetail() {
+  openCombo = null;
   const pane = $('#detailPane');
   revokeThumbs(); pane.textContent = ''; savedEl = null; savedFor = null;
   const back = () => el('button', { type: 'button', class: 'btn small only-narrow', onclick: () => go(null) }, '‹ Strom');
@@ -362,16 +451,16 @@ function renderDetail() {
     chSel.value = d.characteristic || '';
     chSel.addEventListener('change', () => { d.characteristic = chSel.value; touch(n.id); });
     const fChar = field('Charakteristika', chSel);
-    const fRcd = field('Typ', inp('rcdType', 'Typ chrániče', { list: 'dlRcd', placeholder: 'např. A' }));
+    const fRcd = field('Typ', combo(inp('rcdType', 'Typ chrániče', { placeholder: 'např. A' }), 'rcdTypes'));
     const syncKind = () => { fChar.hidden = d.kind === 'rcbo'; fRcd.hidden = d.kind !== 'rcbo'; };
     syncKind();
     radios.forEach(l => l.firstChild.addEventListener('change', e => { d.kind = e.target.value; syncKind(); touch(n.id); }));
     box.append(
       el('div', { class: 'panel' }, el('h3', null, 'Ochranný prvek'), el('div', { style: 'margin-top:10px' }, seg),
         el('div', { class: 'grid2' },
-          field('Výrobce', inp('manufacturer', 'Výrobce', { list: 'dlManu' }), 'full'),
+          field('Výrobce', combo(inp('manufacturer', 'Výrobce'), 'manufacturers'), 'full'),
           fChar, fRcd,
-          field('Jmenovitý proud [A]', inp('rated', 'Jmenovitý proud', { list: 'dlRated', inputmode: 'decimal' })),
+          field('Jmenovitý proud [A]', combo(inp('rated', 'Jmenovitý proud', { inputmode: 'decimal' }), 'rated')),
           field('Kabel', inp('cable', 'Kabel', { placeholder: 'např. CYKY 3×2,5' }), 'full'))),
       el('div', { class: 'panel' }, el('h3', null, 'Naměřené hodnoty'),
         el('div', { class: 'grid2' },
@@ -395,7 +484,7 @@ function renderDetail() {
   box.append(el('section', null,
     el('div', { class: 'sec-head' }, el('h3', { id: 'photoHead' }, 'Fotografie (' + (photoCounts.get(n.id) || 0) + ')')),
     el('div', { class: 'prow' },
-      el('button', { type: 'button', class: 'btn primary', onclick: () => { photoTarget = n.id; $('#fileCamera').click(); } }, icon('camera'), 'Vyfotit'),
+      el('button', { type: 'button', class: 'btn primary', onclick: () => openCamera(n.id) }, icon('camera'), 'Vyfotit'),
       el('button', { type: 'button', class: 'btn', onclick: () => { photoTarget = n.id; $('#fileGallery').click(); } }, icon('image'), 'Z galerie'),
       status),
     el('div', { id: 'pgrid' })));
@@ -470,44 +559,140 @@ async function renderPhotos(nodeId) {
   photoCounts.set(nodeId, recs.length);
   head.textContent = 'Fotografie (' + recs.length + ')';
   grid.textContent = '';
+  let missing = false;
   recs.forEach((r, i) => {
-    const url = URL.createObjectURL(r.blob); thumbUrls.push(url);
+    const url = URL.createObjectURL(r.thumb || r.blob); thumbUrls.push(url);
+    if (!r.thumb && r.blob.size > THUMB_MIN_BYTES) missing = true;
     grid.append(el('button', { type: 'button', class: 'thumb', 'aria-label': 'Fotografie ' + (i + 1) + (r.caption ? ': ' + r.caption : ''), onclick: () => openViewer(recs, i) },
       el('img', { src: url, alt: r.caption || 'Fotografie', loading: 'lazy' }), r.caption ? el('span', { class: 'cap' }, r.caption) : null));
   });
+  if (missing) fillThumbs(recs, nodeId);
 }
-async function shrink(file) {
-  let src, w, h, cleanup = () => {};
-  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); w = src.width; h = src.height; }
+
+/* Fotky se ukládají v původním rozlišení a kvalitě, tak jak je dodal fotoaparát (žádné zmenšování).
+   Pro rychlé a úsporné zobrazení mřížky se k nim ukládá i malý náhled (thumb). */
+const THUMB_MIN_BYTES = 300000, THUMB_SIDE = 480;
+async function openImage(blob) {
+  try { return { src: await createImageBitmap(blob, { imageOrientation: 'from-image' }), cleanup() {} }; }
   catch (e) {
-    const url = URL.createObjectURL(file);
-    cleanup = () => URL.revokeObjectURL(url);
-    src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Obrázek nelze načíst.')); im.src = url; });
-    w = src.naturalWidth; h = src.naturalHeight;
+    const url = URL.createObjectURL(blob);
+    const src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Obrázek nelze načíst.')); im.src = url; });
+    return { src, cleanup() { URL.revokeObjectURL(url); } };
   }
+}
+function canvasBlob(src, maxSide, quality) {
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  const k = maxSide ? Math.min(1, maxSide / Math.max(w, h)) : 1;
+  const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch); g.drawImage(src, 0, 0, cw, ch);
+  return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Převod na JPEG selhal.'))), 'image/jpeg', quality));
+}
+async function makeThumb(blob) {
+  const im = await openImage(blob);
+  try { return await canvasBlob(im.src, THUMB_SIDE, 0.75); } finally { if (im.src.close) im.src.close(); im.cleanup(); }
+}
+/* vrací { blob (originál), thumb } */
+async function preparePhoto(file, crop169) {
+  const im = await openImage(file);
   try {
-    const k = Math.min(1, 1600 / Math.max(w, h));
-    const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
-    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
-    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch); g.drawImage(src, 0, 0, cw, ch);
-    if (src.close) src.close();
-    return await new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Převod na JPEG selhal.'))), 'image/jpeg', 0.82));
-  } finally { cleanup(); }
+    if (crop169) { // fotka z fotoaparátu: ořez na 16:9 ve plném rozlišení
+      const c = cropTo169(im.src);
+      return { blob: await canvasToBlob(c, 0.95), thumb: await canvasBlob(c, THUMB_SIDE, 0.75) };
+    }
+    const keep = /^image\/(jpeg|png|webp)$/.test(file.type);
+    const blob = keep ? file : await canvasBlob(im.src, 0, 0.95);
+    const thumb = (blob.size > THUMB_MIN_BYTES) ? await canvasBlob(im.src, THUMB_SIDE, 0.75) : null;
+    return { blob, thumb };
+  } finally { if (im.src.close) im.src.close(); im.cleanup(); }
+}
+const canvasToBlob = (c, q) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Převod na JPEG selhal.'))), 'image/jpeg', q));
+/* Střed zdroje (obrázek, bitmapa nebo video) oříznutý na 16:9 (na výšku 9:16), ve plném rozlišení. */
+function cropTo169(src) {
+  const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
+  const ratio = w >= h ? 16 / 9 : 9 / 16;
+  let cw = w, ch = h;
+  if (w / h > ratio) cw = Math.round(h * ratio); else ch = Math.round(w / ratio);
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch);
+  g.drawImage(src, Math.round((w - cw) / 2), Math.round((h - ch) / 2), cw, ch, 0, 0, cw, ch);
+  return c;
+}
+
+/* Fotoaparát přímo v aplikaci: živý náhled 16:9 a nejvyšší rozlišení, které zařízení nabídne. */
+let camStream = null, camTarget = null, camShots = 0, camBusy = false;
+function fitCamView() {
+  const v = $('#camVideo'), view = $('#camView'), stage = $('#camStage');
+  if (!v || !stage.clientWidth) return;
+  const portrait = v.videoWidth && v.videoHeight && v.videoHeight > v.videoWidth;
+  const ratio = portrait ? 9 / 16 : 16 / 9, sw = stage.clientWidth, sh = stage.clientHeight;
+  let w = sw, h = sw / ratio;
+  if (h > sh) { h = sh; w = sh * ratio; }
+  view.style.width = Math.floor(w) + 'px'; view.style.height = Math.floor(h) + 'px';
+  $('#camInfo').textContent = (v.videoWidth ? v.videoWidth + '×' + v.videoHeight : '') + (camShots ? ' · uloženo: ' + camShots : '');
+}
+async function openCamera(nodeId) {
+  camTarget = nodeId;
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { photoTarget = nodeId; $('#fileCamera').click(); return; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+      facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 2304 }, aspectRatio: { ideal: 16 / 9 } } });
+  } catch (e) { // kamera nedostupná nebo zamítnutá: systémový fotoaparát, výsledek se ořízne na 16:9
+    photoTarget = nodeId; $('#fileCamera').click(); return;
+  }
+  camShots = 0;
+  const v = $('#camVideo'); v.srcObject = camStream;
+  $('#dlgCamera').showModal();
+  try { await v.play(); } catch (e) {}
+  fitCamView();
+}
+function closeCamera() {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  const v = $('#camVideo'); if (v) v.srcObject = null;
+}
+async function camSnap() {
+  const v = $('#camVideo');
+  if (camBusy || !camStream || !v.videoWidth) return;
+  camBusy = true;
+  try {
+    const blob = await canvasToBlob(cropTo169(v), 0.92);
+    photoTarget = camTarget;
+    const saved = await addPhotos([new File([blob], 'foto-' + Date.now() + '.jpg', { type: 'image/jpeg' })]);
+    camShots += saved; fitCamView();
+  } catch (e) { $('#camInfo').textContent = 'Fotku se nepodařilo uložit.'; }
+  finally { camBusy = false; }
+}
+let thumbBusy = false;
+async function fillThumbs(recs, nodeId) {
+  if (thumbBusy) return;
+  thumbBusy = true;
+  let any = false;
+  try {
+    for (const r of recs) {
+      if (r.thumb || r.blob.size <= THUMB_MIN_BYTES) continue;
+      try {
+        r.thumb = await makeThumb(r.blob);
+        const tx = db.transaction('photos', 'readwrite'); tx.objectStore('photos').put(r); await txDone(tx);
+        any = true;
+      } catch (e) { r.thumb = null; }
+    }
+  } finally { thumbBusy = false; }
+  if (any && selId === nodeId) renderPhotos(nodeId);
 }
 let persistAsked = false;
-async function addPhotos(files) {
+async function addPhotos(files, crop169) {
   const id = (photoTarget && nodes.has(photoTarget)) ? photoTarget : selId;
   photoTarget = null;
-  if (!id || !files.length) return;
+  if (!id || !files.length) return 0;
   const status = $('#photoStatus');
   if (status) status.textContent = 'Ukládám ' + files.length + ' fot…';
   if (!persistAsked) { persistAsked = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {} }
   let failed = 0;
   for (const f of files) {
     try {
-      const blob = await shrink(f);
+      const { blob, thumb } = await preparePhoto(f, crop169);
       const tx = db.transaction('photos', 'readwrite');
-      tx.objectStore('photos').put({ id: uuid(), nodeId: id, blob, caption: '', createdAt: Date.now() });
+      tx.objectStore('photos').put({ id: uuid(), nodeId: id, blob, thumb, caption: '', createdAt: Date.now() });
       await txDone(tx);
       photoCounts.set(id, (photoCounts.get(id) || 0) + 1);
     } catch (e) { failed++; }
@@ -516,6 +701,7 @@ async function addPhotos(files) {
   if (selId === id) await renderPhotos(id);
   const st = $('#photoStatus');
   if (st) st.textContent = failed ? 'Nepodařilo se uložit: ' + failed : '';
+  return files.length - failed;
 }
 
 /* prohlížeč fotek */
@@ -641,7 +827,8 @@ async function createBackup(withPhotos) {
   try {
     await flush();
     const parts = ['{"app":"reviznik","version":2,"exportedAt":' + Date.now() + ',"nodes":' + JSON.stringify([...nodes.values()]) +
-      ',"settings":' + JSON.stringify(getLists()) + ',"drawing":' + JSON.stringify(Draw.data()) + ',"photos":['];
+      ',"settings":' + JSON.stringify(getLists()) + ',"drawing":' + JSON.stringify(Draw.data()) +
+      ',"svody":' + JSON.stringify({ items: svody.items, updatedAt: svody.updatedAt }) + ',"photos":['];
     if (withPhotos) {
       const keys = await reqP(db.transaction('photos').objectStore('photos').getAllKeys());
       for (let i = 0; i < keys.length; i++) {
@@ -720,27 +907,37 @@ async function importFile(file) {
       if (newOpts) saveLists(lists);
     }
     if (data.drawing) sketch = Draw.mergeFrom(data.drawing);
+    let svodyNew = false;
+    if (data.svody && Array.isArray(data.svody.items) && (data.svody.updatedAt || 0) > svody.updatedAt) {
+      svody = { items: cleanSvody(data.svody.items), updatedAt: data.svody.updatedAt };
+      await saveSvodyNow(); svodyNew = true; updateSvodyTab();
+    }
     await loadAll();
-    refreshDatalists(); refreshView();
+    refreshView();
     bkMsg(`Hotovo. Nových položek: ${added}, aktualizovaných: ${updated}, ponechaných (místní je novější): ${kept}, nových fotografií: ${newPhotos}.` +
-      (newOpts ? ` Nových voleb v seznamech: ${newOpts}.` : '') + (sketch ? ' Náčrt byl nahrazen novějším.' : ''));
+      (newOpts ? ` Nových voleb v seznamech: ${newOpts}.` : '') + (sketch ? ' Náčrt byl nahrazen novějším.' : '') + (svodyNew ? ' Seznam svodů byl nahrazen novějším.' : ''));
   } catch (e) { bkMsg('Načtení se nezdařilo: ' + e.message); }
 }
 
 /* ---------- inicializace ---------- */
 function buildShell() {
   const tab = (id, ic, label) => el('button', { type: 'button', class: 'tab', id, 'aria-label': label, title: label,
-    onclick: () => nav(id === 'tabRev' ? lastTreeHash : id === 'tabDraw' ? '#/kresleni' : '#/nastaveni') }, icon(ic));
+    onclick: () => nav(id === 'tabRev' ? lastTreeHash : id === 'tabDraw' ? '#/hromosvod' : '#/nastaveni') }, icon(ic));
   $('#app').append(
     el('header', { class: 'topbar' }, el('h1', { id: 'topTitle' }, 'RevHelper'), el('div', { id: 'topActions' })),
     el('main', { class: 'views' },
       el('section', { id: 'shell', 'data-show': 'tree' },
         el('aside', { id: 'treePane', 'aria-label': 'Strom objektů' }, el('div', { id: 'treeScroll' })),
         el('section', { id: 'detailPane', 'aria-label': 'Detail položky' })),
-      el('section', { id: 'drawView', hidden: true, 'aria-label': 'Kreslení' }),
+      el('section', { id: 'drawView', hidden: true, 'aria-label': 'Hromosvod' },
+        el('div', { class: 'hbar' }, el('div', { class: 'seg', id: 'hromSeg', role: 'radiogroup', 'aria-label': 'Část karty Hromosvod' },
+          el('label', null, el('input', { type: 'radio', name: 'hrom', value: 'sketch', checked: true, onchange: () => showHromPane('sketch') }), el('span', null, 'Náčrt')),
+          el('label', null, el('input', { type: 'radio', name: 'hrom', value: 'svody', onchange: () => showHromPane('svody') }), el('span', { id: 'svodyTab' }, 'Svody (0)')))),
+        el('div', { id: 'drawPane' }),
+        el('div', { id: 'svodyPane', hidden: true })),
       el('section', { id: 'setView', hidden: true, 'aria-label': 'Nastavení' })),
     el('nav', { class: 'tabbar', 'aria-label': 'Hlavní navigace' },
-      tab('tabRev', 'outlet', 'Revize – strom objektů'), tab('tabDraw', 'flash', 'Kreslení obvodu'), tab('tabSet', 'gear', 'Nastavení')));
+      tab('tabRev', 'outlet', 'Revize – strom objektů'), tab('tabDraw', 'flash', 'Hromosvod'), tab('tabSet', 'gear', 'Nastavení')));
 }
 function wireDialogs() {
   $('#addForm').addEventListener('submit', submitAdd);
@@ -750,7 +947,14 @@ function wireDialogs() {
   $('#bkCreateStruct').addEventListener('click', () => createBackup(false));
   $('#bkShare').addEventListener('click', shareBackup);
   $('#bkImport').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await importFile(f); e.target.value = ''; });
-  $('#fileCamera').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
+  $('#fileCamera').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs, true); });
+  const dc = $('#dlgCamera');
+  $('#camClose').addEventListener('click', () => dc.close());
+  $('#camShot').addEventListener('click', camSnap);
+  dc.addEventListener('close', closeCamera);
+  $('#camVideo').addEventListener('loadedmetadata', fitCamView);
+  $('#camVideo').addEventListener('resize', fitCamView);
+  addEventListener('resize', () => { if (dc.open) fitCamView(); });
   $('#fileGallery').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
   const dp = $('#dlgPhoto');
   $('#pvClose').addEventListener('click', () => dp.close());
@@ -770,21 +974,23 @@ function wireDialogs() {
 async function init() {
   buildShell();
   wireDialogs();
-  Draw.build($('#drawView'));
+  Draw.build($('#drawPane'));
   applyTheme(getTheme());
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(getTheme()));
-  refreshDatalists();
   try {
     await openDB();
     await loadAll();
     Draw.load(await reqP(db.transaction('drawings').objectStore('drawings').get('main')));
+    const sv = await reqP(db.transaction('drawings').objectStore('drawings').get('svody'));
+    if (sv) svody = { items: cleanSvody(sv.items), updatedAt: sv.updatedAt || 0 };
+    updateSvodyTab();
   } catch (e) {
     $('#treeScroll').append(el('div', { class: 'empty' }, el('p', { class: 'e1' }, 'Nepodařilo se otevřít úložiště: ' + (e && e.message || e)), el('p', null, 'V Safari nesmí být zapnutý soukromý režim.')));
     return;
   }
   addEventListener('hashchange', () => route());
-  addEventListener('pagehide', () => { flush(); revokeThumbs(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  addEventListener('pagehide', () => { flush(); if (svodyTimer) saveSvodyNow(); revokeThumbs(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); if (svodyTimer) saveSvodyNow(); } });
   route(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
