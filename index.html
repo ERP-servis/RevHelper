@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Revizní deník</title>
+<script>
+try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}
+</script>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Revize">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta id="metaTheme" name="theme-color" content="#ffffff">
+</head>
+<body>
+<div id="app"></div>
+<noscript>Aplikace vyžaduje JavaScript.</noscript>
+
+<dialog id="dlgAdd">
+  <form id="addForm">
+    <h2>Nová položka</h2>
+    <p id="addCtx" class="muted"></p>
+    <label class="fld"><span class="lbl">Typ</span>
+      <select id="addType" class="in"></select>
+    </label>
+    <label class="fld"><span class="lbl">Název</span>
+      <input id="addName" class="in" required placeholder="např. RB1, Obvod 12 – zásuvky" autocomplete="off">
+    </label>
+    <div class="dlg-actions">
+      <button type="button" class="btn" id="addCancel">Zrušit</button>
+      <button type="submit" class="btn primary">Přidat</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgPhoto" class="photo-dlg" aria-label="Prohlížeč fotografií">
+  <div class="pv-top">
+    <button type="button" class="btn small" id="pvClose">Zavřít</button>
+    <span id="pvCount" aria-live="polite"></span>
+    <button type="button" class="btn small danger" id="pvDelete">Smazat</button>
+  </div>
+  <div class="pv-stage">
+    <img id="pvImg" alt="">
+    <button type="button" class="pv-nav prev" id="pvPrev" aria-label="Předchozí fotografie">‹</button>
+    <button type="button" class="pv-nav next" id="pvNext" aria-label="Další fotografie">›</button>
+  </div>
+  <div class="pv-bottom">
+    <input id="pvCaption" class="in" placeholder="Popisek fotky (nepovinné)" autocomplete="off" aria-label="Popisek fotky">
+  </div>
+</dialog>
+
+<dialog id="dlgBackup">
+  <h2>Záloha a přenos dat</h2>
+  <p id="bkInfo"></p>
+  <p class="muted small-txt">Úložiště je vázané na adresu (doménu) aplikace – na jiné adrese bude aplikace prázdná. Data mezi zařízeními přenášej souborem zálohy: doma vytvoř „jen strukturu“, pošli ji do telefonu (AirDrop, e-mail, cloud) a tam ji načti.</p>
+  <div class="stack">
+    <button type="button" class="btn" id="bkCreate">1. Vytvořit zálohu (vše včetně fotek)</button>
+    <button type="button" class="btn" id="bkCreateStruct">1. Vytvořit jen strukturu (bez fotek)</button>
+    <div id="bkReady" hidden>
+      <button type="button" class="btn primary" id="bkShare" style="width:100%">2. Uložit / sdílet soubor</button>
+    </div>
+    <label class="btn file-btn">Načíst ze souboru…
+      <input type="file" id="bkImport" accept=".json,application/json" hidden>
+    </label>
+  </div>
+  <p id="bkMsg" class="msg" aria-live="polite"></p>
+  <div class="dlg-actions"><button type="button" class="btn" id="bkClose">Zavřít</button></div>
+</dialog>
+
+<input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileGallery" accept="image/*" multiple hidden>
+
+<script src="draw.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
