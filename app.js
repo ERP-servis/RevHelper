@@ -58,7 +58,8 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 4;
+const VERSION = 5;
+const BUILD_DATE = '11. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;
@@ -566,7 +567,7 @@ function renderSettings() {
     el('div', { class: 'panel' }, el('h3', null, 'Vzhled'), el('div', { style: 'margin:10px 0 8px' }, seg), el('p', { class: 'hint' }, 'Auto se řídí nastavením zařízení.')),
     el('p', { class: 'hint', style: 'margin:4px 2px 12px' }, 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u obvodů.'));
   for (const key in LIST_DEFS) v.append(listPanel(key));
-  v.append(el('p', { class: 'foot' }, 'RevHelper · verze ' + VERSION));
+  v.append(el('p', { class: 'foot' }, 'RevHelper · verze ' + VERSION + ' (' + BUILD_DATE + ')'));
 }
 function listPanel(key) {
   const def = LIST_DEFS[key];

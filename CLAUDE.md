@@ -11,7 +11,7 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v2 (stores nodes, photos+index nodeId, drawings). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v4.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v5. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
 ## Rozhodnutí tam, kde zadání mlčelo

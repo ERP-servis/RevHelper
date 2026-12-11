@@ -253,7 +253,7 @@ Objekt `Draw` s metodami `build(container)`, `show()`, `load(record)`, `data()`,
    - Po úpravě se seznam přeřadí (dle sloupce řazení) a překreslí, pokud se změnilo pořadí.
    - „Výchozí“ (s `confirm`) obnoví výchozí hodnoty.
    - Seznamy žijí v `localStorage['lists']`; změny se hned projeví v nabídkách v detailu obvodu.
-4. Patička: „RevHelper · verze 4“.
+4. Patička: „RevHelper · verze 5 (datum sestavení)“.
  
 ## 12. Záloha a přenos mezi zařízeními
  
