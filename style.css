@@ -167,6 +167,7 @@ dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--ca
 dialog::backdrop { background: rgba(0,0,0,.45); }
 dialog h2 { font-size: 17px; font-weight: 600; margin-bottom: 12px; }
 dialog .fld + .fld { margin-top: 12px; }
+dialog .grid2 .fld + .fld { margin-top: 0; } /* pole vedle sebe v mřížce mají být v rovině */
 dialog p + p, dialog p + .stack { margin-top: 10px; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
