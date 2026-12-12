@@ -6,7 +6,7 @@ const Schema = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const W = 276, H = 189;
   const COLS = 10, CW = 23, X0 = 34;          // přístrojů na listu, šířka sloupce, začátek sběrnice
-  const YB = 68, YS = 73, YE = 104, TY = 108; // sběrnice, začátek značky, konec vedení, začátek tabulky
+  const YB = 62, Y2 = 86, YE = 110, TY = 113;  // hlavní sběrnice, sběrnice za chráničem, konec vedení, začátek tabulky
   const FONT = 'Arial, Helvetica, sans-serif';
 
   function s(tag, attrs, ...kids) {
@@ -59,21 +59,21 @@ const Schema = (() => {
   }
 
   /* značka přístroje ve sloupci cx (jednopólové schématické značky) */
-  function symbol(g, cx, d) {
+  function symbol(g, cx, d, ys, yTop, yEnd) {
     const k = d.kind;
     if (k === 'spd') {
-      g.append(line(cx, YB, cx, 79), rect(cx - 1.8, 79, 3.6, 8, { fill: '#fff' }), line(cx, 87, cx, 91),
-        s('path', { d: `M${cx - 0.9} 88.6 L${cx} 90.6 L${cx + 0.9} 88.6`, fill: 'none', 'stroke-width': 0.3 }),
-        line(cx - 3, 92, cx + 3, 92), line(cx - 2, 93.4, cx + 2, 93.4), line(cx - 1, 94.8, cx + 1, 94.8));
+      g.append(line(cx, yTop, cx, ys + 6), rect(cx - 1.8, ys + 6, 3.6, 7, { fill: '#fff' }), line(cx, ys + 13, cx, ys + 15.6),
+        s('path', { d: `M${cx - 0.9} ${ys + 14} L${cx} ${ys + 15.8} L${cx + 0.9} ${ys + 14}`, fill: 'none', 'stroke-width': 0.3 }),
+        line(cx - 3, ys + 16.2, cx + 3, ys + 16.2), line(cx - 2, ys + 17.6, cx + 2, ys + 17.6), line(cx - 1, ys + 19, cx + 1, ys + 19));
       return false;                                  // SPD nemá vedení dál
     }
-    g.append(line(cx, YB, cx, YE));
-    if (k === 'fuse') g.append(rect(cx - 1.8, 79, 3.6, 10, { fill: '#fff' }), line(cx, 79, cx, 89));
-    else if (k === 'other') g.append(rect(cx - 3, 79, 6, 9, { fill: '#fff' }));
+    g.append(line(cx, yTop, cx, yEnd));
+    if (k === 'fuse') g.append(rect(cx - 1.8, ys + 4, 3.6, 9, { fill: '#fff' }), line(cx, ys + 4, cx, ys + 13));
+    else if (k === 'other') g.append(rect(cx - 3, ys + 4, 6, 8, { fill: '#fff' }));
     else {                                            // jistič, chránič, jistič-chránič: rozpínací kontakt s křížkem
-      g.append(line(cx, 88, cx - 3.2, 80.8), line(cx - 1.2, 78.8, cx + 1.2, 81.2), line(cx - 1.2, 81.2, cx + 1.2, 78.8));
-      if (k === 'rcd' || k === 'rcbo') { g.append(s('circle', { cx, cy: 95, r: 2, fill: '#fff', 'stroke-width': 0.35 }), line(cx, 93, cx, 97), txt(cx + 3.4, 95.6, 'IΔ', { size: 1.7, anchor: 'start' })); }
-      if (k === 'mcb' || k === 'rcbo') g.append(rect(cx - 0.9, 83, 1.8, 3.2, { fill: '#fff' }));   // tepelná a zkratová spoušť
+      g.append(line(cx, ys + 11, cx - 3.2, ys + 4.5), line(cx - 1.2, ys + 2.3, cx + 1.2, ys + 4.7), line(cx - 1.2, ys + 4.7, cx + 1.2, ys + 2.3));
+      if (k === 'rcd' || k === 'rcbo') g.append(s('circle', { cx, cy: ys + 15, r: 1.9, fill: '#fff', 'stroke-width': 0.35 }), line(cx, ys + 13.2, cx, ys + 16.8), txt(cx + 3.2, ys + 15.6, 'IΔ', { size: 1.7, anchor: 'start' }));
+      if (k === 'mcb' || k === 'rcbo') g.append(rect(cx - 0.9, ys + 6.8, 1.8, 3, { fill: '#fff' }));   // tepelná a zkratová spoušť
     }
     return true;
   }
@@ -90,7 +90,7 @@ const Schema = (() => {
   }
 
   function sheet(p, info) {
-    const { board: bn, devs, part, parts } = p, b = bn.board || newBoard(), feed = feedInfo(bn), fd = feederOf(bn);
+    const { board: bn, cols, part, parts } = p, b = bn.board || newBoard(), feed = feedInfo(bn), fd = feederOf(bn);
     const g = s('g', { fill: 'none', stroke: '#000', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     const svg = s('svg', { xmlns: NS, viewBox: `0 0 ${W} ${H}`, 'font-family': FONT, 'font-size': 2.2, class: 'sheetsvg' }, s('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff' }), g);
     g.setAttribute('fill', 'none');
@@ -116,9 +116,9 @@ const Schema = (() => {
     g.querySelectorAll('text').forEach(e => { e.setAttribute('fill', '#000'); e.setAttribute('stroke', 'none'); });
 
     /* přívod a sběrnice */
-    const n = devs.length, xe = X0 + Math.max(n, 1) * CW;
-    g.append(line(18, 60, 18, YB, 0.6), s('path', { d: 'M16.2 62.6 L18 59.6 L19.8 62.6 Z', fill: '#000', 'stroke-width': 0.2 }), line(18, YB, X0, YB, 0.6));
-    g.append(T(18, 58.4, 'Přívod', { size: 2.2, bold: true }));
+    const n = cols.length, xe = X0 + Math.max(n, 1) * CW, cxOf = i => X0 + i * CW + CW / 2;
+    g.append(line(12, 56, 12, YB, 0.6), s('path', { d: 'M10.2 58.6 L12 55.6 L13.8 58.6 Z', fill: '#000', 'stroke-width': 0.2 }), line(12, YB, X0, YB, 0.6));
+    g.append(T(15, YB - 1.6, 'Přívod', { size: 2.2, bold: true, anchor: 'start' }));
     g.append(T(6, YB + 5, feed.cable, { size: 2, anchor: 'start', max: 26 }), T(6, YB + 8.2, feed.prot, { size: 2, anchor: 'start', max: 26 }));
     if (fd) g.append(T(6, YB + 11.4, '← ' + feed.from.split(' (')[0], { size: 2, anchor: 'start', max: 26 }));
     g.append(line(X0, YB, xe, YB, 1.3));
@@ -128,34 +128,45 @@ const Schema = (() => {
     if (part > 0) g.append(T(X0, YB - 2.2, '← pokračování z předchozího listu', { size: 2, anchor: 'start' }));
     if (part < parts - 1) g.append(T(xe, YB + 3.4, 'pokračuje na dalším listu →', { size: 2, anchor: 'end' }));
 
+    /* sběrnice za chráničem (RCD): od sloupce chrániče po poslední jistič, který chrání */
+    const grp = new Map();
+    cols.forEach((c, i) => { if (c.rcd) { const e = grp.get(c.rcd.id) || { rcd: c.rcd, from: i, to: i }; e.to = i; grp.set(c.rcd.id, e); } });
+    for (const e of grp.values()) {
+      const x1 = cxOf(e.from), x2 = cxOf(e.to), onSheet = cols[e.from].role === 'rcd';
+      g.append(line(x1, Y2, x2, Y2, 0.9));
+      g.append(T(onSheet ? x1 + 2 : x1 - 1, Y2 - 1.4, onSheet ? 'za ' + splitName(e.rcd.name).id : '← za ' + splitName(e.rcd.name).id + ' (pokračování)', { size: 1.8, anchor: 'start' }));
+    }
+
     /* tabulka pod schématem */
-    const ROWS = [['Označení', 6], ['Přístroj', 9], ['Parametry', 9], ['Vedení', 9], ['Spotřebič', 12]];
+    const ROWS = [['Označení', 6], ['Přístroj', 8], ['Parametry', 8], ['Vedení', 8], ['Spotřebič', 10]];
     let ry = TY;
     ROWS.forEach(([lab, h]) => {
       g.append(rect(6, ry, X0 - 6, h, { fill: '#dfe3e8' }), T(8, ry + h / 2 + 0.8, lab, { size: 2.2, anchor: 'start', bold: true }));
       for (let i = 0; i < n; i++) g.append(rect(X0 + i * CW, ry, CW, h));
       ry += h;
     });
-    devs.forEach((dn, i) => {
-      const d = dn.device || newDevice(), cx = X0 + i * CW + CW / 2, nm = splitName(dn.name), ki = kindInfo(d), sub = fedBoardOf(dn);
-      g.append(circleDot(cx));
-      const through = symbol(g, cx, d);
-      g.append(T(cx + 0.0, YB + 4.2, nm.id, { size: 2.6, bold: true, max: CW - 3 }));
-      if (through) {
-        if (sub) {
-          const sn = splitName(sub.name).id;
-          g.append(rect(cx - 9, YE - 3, 18, 7, { fill: '#fff', 'stroke-width': 0.5 }), T(cx, YE + 1.8, sn, { size: 2.6, bold: true, max: 16 }));
-        } else g.append(line(cx - 2.2, YE, cx + 2.2, YE, 0.9));
+    cols.forEach((c, i) => {
+      const dn = c.dn, d = dn.device || newDevice(), cx = cxOf(i), nm = splitName(dn.name), ki = kindInfo(d), sub = fedBoardOf(dn);
+      const member = c.role === 'member', rcdHere = c.role === 'rcd' && !!c.rcd, ys = member ? 89 : 66, yTop = member ? Y2 : YB;
+      const yEnd = rcdHere ? Y2 : (sub ? 104 : YE);
+      g.append(circleDot(cx, yTop));
+      const through = symbol(g, cx, d, ys, yTop, yEnd);
+      if (rcdHere) g.append(circleDot(cx, Y2));
+      g.append(T(cx + 1.4, yTop + 3.6, nm.id, { size: 2.6, bold: true, anchor: 'start', max: CW / 2 - 1.5 }));
+      if (through && !rcdHere) {
+        if (sub) g.append(rect(cx - 9, 104, 18, 6, { fill: '#fff', 'stroke-width': 0.5 }), T(cx, 108.3, splitName(sub.name).id, { size: 2.6, bold: true, max: 16 }));
+        else g.append(line(cx - 2.2, YE, cx + 2.2, YE, 0.9));
       }
-      const cell = (row, lines, y0, h, size) => lines.forEach((ln, k) => g.append(T(cx, y0 + (h - (lines.length - 1) * (size * 1.25)) / 2 + 0.8 + k * size * 1.25, ln, { size, max: CW - 1.6 })));
+      const cell = (lines, y0, h, size) => lines.forEach((ln, k) => g.append(T(cx, y0 + (h - (lines.length - 1) * (size * 1.25)) / 2 + 0.8 + k * size * 1.25, ln, { size, max: CW - 1.6 })));
       let y = TY;
       g.append(T(cx, y + 4.2, nm.id, { size: 2.6, bold: true, max: CW - 2 })); y += 6;
-      cell(1, [ki.kind, ...wrap(ki.spec, 2.1, CW - 1.6, 2)].slice(0, 3), y, 9, 2.1); y += 9;
-      cell(2, wrap(ki.par, 2.1, CW - 1.6, 3), y, 9, 2.1); y += 9;
+      cell([ki.kind, ...wrap(ki.spec, 2.1, CW - 1.6, 2)].slice(0, 3), y, 8, 2.1); y += 8;
+      cell(wrap(ki.par, 2.1, CW - 1.6, 3), y, 8, 2.1); y += 8;
       const cab = d.kind === 'spd' ? join([t(d, 'spdFuse') && 'pojistka ' + t(d, 'spdFuse'), t(d, 'spdCond') && 'Cu ' + t(d, 'spdCond') + ' mm²'], ', ') : t(d, 'cable');
-      cell(3, wrap(cab, 2.1, CW - 1.6, 3), y, 9, 2.1); y += 9;
-      const loadTxt = sub ? 'podružný rozvaděč ' + splitName(sub.name).id + (p.pageOf && p.pageOf(sub.id) ? ' (list ' + p.pageOf(sub.id) + ')' : '') : (nm.load || first(dn.description));
-      cell(4, wrap(loadTxt, 2.1, CW - 1.6, 4), y, 12, 2.1);
+      cell(wrap(cab, 2.1, CW - 1.6, 3), y, 8, 2.1); y += 8;
+      const protd = rcdHere ? protectedBy(dn).map(x => splitName(x.name).id).join(', ') : '';
+      const loadTxt = sub ? 'podružný rozvaděč ' + splitName(sub.name).id + (p.pageOf && p.pageOf(sub.id) ? ' (list ' + p.pageOf(sub.id) + ')' : '') : (rcdHere ? (protd ? 'chrání ' + protd : '') : (nm.load || first(dn.description)));
+      cell(wrap(loadTxt, 2.1, CW - 1.6, 4), y, 10, 2.1);
     });
 
     /* razítko */
@@ -181,7 +192,7 @@ const Schema = (() => {
     g.querySelectorAll('text').forEach(e => { if (!e.getAttribute('fill')) e.setAttribute('fill', '#000'); e.setAttribute('stroke', 'none'); });
     return svg;
   }
-  const circleDot = cx => s('circle', { cx, cy: YB, r: 0.8, fill: '#000', 'stroke-width': 0.2 });
+  const circleDot = (cx, cy) => s('circle', { cx, cy, r: 0.8, fill: '#000', 'stroke-width': 0.2 });
 
   /* rozvaděč a jeho podružné rozvaděče (pod přístroji) do pořadí listů */
   function boardsFrom(root, cm, out) {
@@ -203,8 +214,21 @@ const Schema = (() => {
   function build(boards, job, building) {
     const cm = childMap(), plan = [];
     for (const bn of boards) {
-      const devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit'), parts = Math.max(1, Math.ceil(devs.length / COLS));
-      for (let i = 0; i < parts; i++) plan.push({ board: bn, devs: devs.slice(i * COLS, (i + 1) * COLS), part: i, parts });
+      const devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit');
+      /* pořadí sloupců: chránič a za ním jističe, které chrání (skupina se nedělí mezi listy, dokud se vejde) */
+      const protd = new Set(devs.filter(x => protectorOf(x)).map(x => x.id)), groups = [];
+      for (const dn of devs) {
+        if (protd.has(dn.id)) continue;
+        const isR = dn.device && dn.device.kind === 'rcd', mem = isR ? devs.filter(x => protectorOf(x) === dn) : [];
+        groups.push([{ dn, role: isR ? 'rcd' : 'single', rcd: isR && mem.length ? dn : null }, ...mem.map(m => ({ dn: m, role: 'member', rcd: dn }))]);
+      }
+      const sheets = []; let cur = [];
+      for (const gr of groups) {
+        if (cur.length && cur.length + gr.length > COLS) { sheets.push(cur); cur = []; }
+        for (const it of gr) { if (cur.length >= COLS) { sheets.push(cur); cur = []; } cur.push(it); }
+      }
+      if (cur.length || !sheets.length) sheets.push(cur);
+      sheets.forEach((cols, i) => plan.push({ board: bn, cols, part: i, parts: sheets.length }));
     }
     const firstSheet = new Map();
     plan.forEach((p, i) => { if (!firstSheet.has(p.board.id)) firstSheet.set(p.board.id, i + 1); p.sheetNo = i + 1; p.sheetCount = plan.length; p.pageOf = id => firstSheet.get(id); });

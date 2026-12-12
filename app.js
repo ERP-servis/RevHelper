@@ -65,15 +65,15 @@ const DEVICE_KINDS = [['mcb', 'Jistič'], ['rcd', 'Chránič (RCD)'], ['rcbo', '
 const CIRC_MEAS = ['utest', 'riso', 'rpe', 'zs'];
 const RCD_MEAS = ['iDelta', 'tTrip', 't5', 'noTrip', 'ub', 'testBtn'];
 const DEVICE_LAYOUT = {
-  mcb:   { prot: ['mfr', 'char', 'rated', 'poles', 'icn', 'cable'], meas: CIRC_MEAS },
+  mcb:   { prot: ['mfr', 'char', 'rated', 'poles', 'icn', 'cable', 'protBy'], meas: CIRC_MEAS },
   rcd:   { prot: ['mfr', 'rcdType', 'rated', 'rcdIn', 'poles', 'rcdVer'], meas: RCD_MEAS },
   rcbo:  { prot: ['mfr', 'rcdType', 'char', 'rated', 'rcdIn', 'poles', 'icn', 'rcdVer', 'cable'], meas: CIRC_MEAS.concat(RCD_MEAS) },
   spd:   { prot: ['mfr', 'spdType', 'uc', 'up', 'spdIn', 'spdCond', 'spdFuse'], meas: ['rpe', 'indic'] },
-  fuse:  { prot: ['mfr', 'fuseType', 'fuseSize', 'rated', 'cable'], meas: CIRC_MEAS },
-  other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
+  fuse:  { prot: ['mfr', 'fuseType', 'fuseSize', 'rated', 'cable', 'protBy'], meas: CIRC_MEAS },
+  other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 38;
+const VERSION = 39;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -144,7 +144,7 @@ function putNode(n) {
 const newBoard = () => ({ sys: '', feed: '', feedProt: '', noPlate: false, manufacturer: '', type: '', serial: '', year: '', un: '', inom: '', fn: '', phases: '', ip: '', prot: '', u1: '', u2: '', u3: '', z: '' });
 const BOARD_PHASES = ['1fáz', '3fáz'], BOARD_PROT = ['PEN', '2. třída'];
 const BOARD_VOLT_HINT = '207–253 V (230 V ±10 %)';
-const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '' });
+const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '', iDelta: '', rcdId: '' });
 function normalizeNode(x) {
   const n = {
     id: String(x.id), parentId: x.parentId == null ? null : String(x.parentId), type: x.type,
@@ -342,6 +342,16 @@ function baseSummary(n) {
 /* podružný rozvaděč: uzel board, jehož rodičem je přístroj (jistič) ho napájející */
 const feederOf = n => (n.type === 'board' && n.parentId && nodes.get(n.parentId) && nodes.get(n.parentId).type === 'circuit') ? nodes.get(n.parentId) : null;
 const fedBoardOf = n => { for (const x of nodes.values()) if (x.parentId === n.id && x.type === 'board') return x; return null; };
+const splitDesig = name => (String(name || '').match(/^(.*?)\s+[–-]\s+/) || [0, String(name || '')])[1].trim();
+/* vazba chrániče na jističe za ním: přístroj má v device.rcdId id chrániče (RCD) ve stejném rozvaděči, který ho chrání */
+function protectorOf(dn) {
+  const id = dn && dn.device && dn.device.rcdId, r = id && nodes.get(id);
+  return r && r.type === 'circuit' && r.device && r.device.kind === 'rcd' && r.parentId === dn.parentId && r.id !== dn.id ? r : null;
+}
+function protectedBy(rcd) {
+  if (!rcd || rcd.type !== 'circuit' || !rcd.device || rcd.device.kind !== 'rcd') return [];
+  return (childMap().get(rcd.parentId) || []).filter(x => x.type === 'circuit' && protectorOf(x) === rcd);
+}
 /* jištění přístroje jako text (pro přívod podružného rozvaděče) */
 function deviceProtText(d) {
   const t = k => String(d[k] || '').trim(), A = t('rated') ? t('rated') + ' A' : '', mA = t('rcdIn') ? t('rcdIn') + ' mA' : '';
@@ -769,7 +779,15 @@ function renderDetail() {
       noTrip: () => field('Při 0,5× IΔn', sel('noTrip', 'Zkouška 0,5× IΔn', ['OK', 'Vybavil'])),
       ub: () => num('ub', 'Ub [V]', 'Dotykové napětí Ub'),
       testBtn: () => field('Tlačítko TEST', sel('testBtn', 'Tlačítko TEST', ['OK', 'Vadné'])),
-      indic: () => field('Indikace SPD', sel('indic', 'Indikace SPD', ['OK', 'Vadná']))
+      indic: () => field('Indikace SPD', sel('indic', 'Indikace SPD', ['OK', 'Vadná'])),
+      protBy: () => {
+        const sib = (childMap().get(n.parentId) || []).filter(x => x.type === 'circuit' && x.id !== n.id && x.device && x.device.kind === 'rcd');
+        const s = el('select', { 'aria-label': 'Chráněno chráničem' }, el('option', { value: '' }, sib.length ? '— žádný —' : '— v rozvaděči není chránič —'), sib.map(x => el('option', { value: x.id }, x.name)));
+        s.value = protectorOf(n) ? d.rcdId : '';
+        s.disabled = !sib.length;
+        s.addEventListener('change', () => { d.rcdId = s.value; touch(n.id); });
+        return field('Chráněno chráničem', s, 'full');
+      },
     };
     // u měřených hodnot se pod polem ukazuje mezní (nejvyšší / nejnižší přípustná) hodnota, počítaná z parametrů přístroje
     ['riso', 'zs', 'iDelta', 'tTrip', 't5', 'ub'].forEach(k => {
@@ -785,7 +803,8 @@ function renderDetail() {
       devBox.textContent = '';
       devBox.append(
         el('div', { class: 'panel' }, el('h3', null, 'Přístroj'), el('div', { style: 'margin-top:10px' }, field('Druh přístroje', kindSel)),
-          el('div', { class: 'grid2' }, L.prot.map(k => FIELDS[k]()))),
+          el('div', { class: 'grid2' }, L.prot.map(k => FIELDS[k]())),
+          kindSel.value === 'rcd' ? el('p', { class: 'hint', style: 'margin-top:10px' }, (() => { const p = protectedBy(n); return p.length ? 'Chrání: ' + p.map(x => x.name).join(', ') : 'Zatím nechrání žádný přístroj. Vazbu nastavíš u jističe v poli „Chráněno chráničem“.'; })()) : null),
         el('div', { class: 'panel' }, el('h3', null, 'Naměřené hodnoty'), el('div', { class: 'grid2' }, L.meas.map(k => FIELDS[k]()))));
       refreshLimits();
     };
@@ -963,7 +982,7 @@ async function copyBoard(id) {
   let seq = 0;
   const clone = (n, parentId, top) => {
     const c = JSON.parse(JSON.stringify(n));
-    c.id = uuid(); c.parentId = parentId; c.createdAt = now + seq++; c.updatedAt = now; delete c.order;
+    c.id = uuid(); idMap.set(n.id, c.id); c.parentId = parentId; c.createdAt = now + seq++; c.updatedAt = now; delete c.order;
     if (top) c.name = n.name + ' (kopie)';
     if (c.board) Object.assign(c.board, { u1: '', u2: '', u3: '', z: '' }, top ? { serial: '' } : {});
     if (c.device) MEAS_KEYS.forEach(k => { c.device[k] = ''; });
@@ -971,7 +990,9 @@ async function copyBoard(id) {
     for (const k of cm.get(n.id) || []) clone(k, c.id, false);
     return c;
   };
+  const idMap = new Map();
   const top = clone(src, src.parentId, true);
+  made.forEach(c => { if (c.device && c.device.rcdId) c.device.rcdId = idMap.get(c.device.rcdId) || ''; });
   const tx = db.transaction('nodes', 'readwrite');
   made.forEach(c => tx.objectStore('nodes').put(c));
   try { await txDone(tx); } catch (err) { alertMsg('Kopírování se nezdařilo: ' + err.message); return; }
@@ -1497,7 +1518,7 @@ const PROT_GROUPS = [
   ['Chránič', [['iDelta', 'IΔ [mA]'], ['tTrip', 't 1×IΔn [ms]'], ['t5', 't 5×IΔn [ms]'], ['noTrip', '0,5×IΔn'], ['ub', 'Ub [V]'], ['testBtn', 'TEST']]],
   ['SPD', [['indic', 'Indikace']]]
 ];
-function deviceParams(d) {
+function deviceParams(d, dn) {
   const t = k => String(d[k] || '').trim();
   const u = (k, unit, pre) => (t(k) ? (pre ? pre + ' ' : '') + t(k) + ' ' + unit : '');
   const A = u('rated', 'A'), ch = t('characteristic');
@@ -1509,6 +1530,7 @@ function deviceParams(d) {
   else if (d.kind === 'fuse') p = [t('manufacturer'), t('fuseType'), t('fuseSize'), A, t('cable')];
   else if (d.kind === 'other') p = [t('manufacturer'), A, t('poles'), t('cable')];
   else p = [t('manufacturer'), chA, t('poles'), u('icn', 'kA', 'Icn'), t('cable')];
+  { const pr = dn && protectorOf(dn); if (pr) p.push('chráněn ' + splitDesig(pr.name)); }
   return p.filter(Boolean).join(', ');
 }
 function boardHasData(b) { return !!b && Object.keys(newBoard()).some(k => b[k] === true || (typeof b[k] === 'string' && b[k].trim())); }
@@ -1529,7 +1551,7 @@ function protTable(title, devs, board, feedTxt, feed) {
   const head2 = el('tr', null, PROT_GROUPS.map(([, cols]) => cols.map(([, label]) => el('th', { class: 'col' }, label))));
   const rows = devs.map(n => {
     const d = n.device || newDevice(), meas = (DEVICE_LAYOUT[d.kind] || DEVICE_LAYOUT.mcb).meas;
-    return el('tr', null, el('td', { class: 'pname' }, n.name), el('td', null, KIND_SHORT[d.kind] || ''), el('td', { class: 'pparams' }, deviceParams(d)),
+    return el('tr', null, el('td', { class: 'pname' }, n.name), el('td', null, KIND_SHORT[d.kind] || ''), el('td', { class: 'pparams' }, deviceParams(d, n)),
       PROT_GROUPS.map(([, cols]) => cols.map(([k]) => (meas.includes(k)
         ? el('td', { class: 'val' }, String(d[k] || '').trim())
         : el('td', { class: 'val na' }, '–')))));
@@ -1595,9 +1617,9 @@ async function createDemo() {
   const b = mk(null, 'building', 'Administrativní budova', 'Třípodlažní kancelářská budova, rok výstavby 2004.', { jobId: 'demo' });
   const rb1 = board(b, 'RB1 – hlavní rozvaděč', 'Hlavní rozvaděč v technické místnosti, 1. NP.', { sys: 'TN-S', feed: 'CYKY-J 5×16', feedProt: 'gG 63 A', manufacturer: 'Rittal', type: 'AE 1380', serial: 'RB-2026-001', year: '2021', un: '230/400', inom: '63', fn: '50', phases: '3fáz', ip: 'IP54', prot: 'PEN', noPlate: false, u1: '231', u2: '229', u3: '233', z: '0,31' });
   dev(rb1, 'SPD1 – Přepěťová ochrana', 'Svodič přepětí typ 2 na přívodu', { kind: 'spd', manufacturer: 'DEHN', spdType: 'Typ 2', uc: '275', up: '1,5', spdIn: '20', spdCond: '16', spdFuse: 'gG 50 A', rpe: '0,12', indic: 'OK' });
-  dev(rb1, 'FI1 – Chránič zásuvek', 'Chránič skupiny zásuvek kanceláře', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '40', rcdIn: '30', poles: '4P', rcdVer: 'Nezpožděný', iDelta: '22', tTrip: '18', t5: '9', noTrip: 'OK', ub: '4,8', testBtn: 'OK' });
-  mcb(rb1, 'F1 – Zásuvky kancelář', 'Zásuvky v kancelářích 1. NP', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { riso: '>200', rpe: '0,32', zs: '0,85' });
-  mcb(rb1, 'F2 – Zásuvky chodba', 'Zásuvky na chodbě a v kuchyňce', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { riso: '>200', rpe: '0,36', zs: '0,91' });
+  const fi1 = dev(rb1, 'FI1 – Chránič zásuvek', 'Chránič skupiny zásuvek kanceláře', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '40', rcdIn: '30', poles: '4P', rcdVer: 'Nezpožděný', iDelta: '22', tTrip: '18', t5: '9', noTrip: 'OK', ub: '4,8', testBtn: 'OK' });
+  mcb(rb1, 'F1 – Zásuvky kancelář', 'Zásuvky v kancelářích 1. NP', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { rcdId: fi1.id, riso: '>200', rpe: '0,32', zs: '0,85' });
+  mcb(rb1, 'F2 – Zásuvky chodba', 'Zásuvky na chodbě a v kuchyňce', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { rcdId: fi1.id, riso: '>200', rpe: '0,36', zs: '0,91' });
   dev(rb1, 'FA1 – Osvětlení', 'Osvětlení kanceláří 1. NP', { kind: 'rcbo', manufacturer: 'Eaton', characteristic: 'B', rcdType: 'A', rated: '10', rcdIn: '30', poles: '1P+N', icn: '10', rcdVer: 'Nezpožděný', cable: 'CYKY-J 3×1,5', utest: '500', riso: '350', rpe: '0,41', zs: '0,92', iDelta: '21', tTrip: '24', t5: '11', noTrip: 'OK', ub: '6,2', testBtn: 'OK' });
   dev(rb1, 'P1 – Pojistka bojler', 'Ohřívač vody 3,3 kW', { kind: 'fuse', manufacturer: 'OEZ', fuseType: 'gG', fuseSize: 'D02', rated: '25', cable: 'CYKY-J 5×4', utest: '500', riso: '180', rpe: '0,28', zs: '0,60' });
   dev(rb1, 'X1 – Zásuvka sklad', 'Pevně připojený spotřebič ve skladu', { kind: 'other', manufacturer: 'Legrand', rated: '16', poles: '1P', cable: 'CYKY-J 3×2,5', utest: '500', riso: '95', rpe: '0,55', zs: '1,10' });
@@ -1605,9 +1627,9 @@ async function createDemo() {
   const f6 = mcb(rb1, 'F6 – Rozvaděč venku', 'Napájení podružného rozvaděče RP2', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { riso: '280', rpe: '0,30', zs: '0,88' });
 
   const rp1 = board(f5, 'RP1 – podružný rozvaděč sklad', 'Podružný rozvaděč ve skladu, 1. PP.', { sys: 'TN-S', manufacturer: 'Hager', type: 'Quadro', serial: 'RP-2021-044', year: '2021', un: '230/400', inom: '32', fn: '50', phases: '3fáz', ip: 'IP40', prot: 'PEN', noPlate: false, u1: '230', u2: '231', u3: '229', z: '0,58' });
-  dev(rp1, 'FI1 – Chránič skladu', 'Chránič skupiny zásuvek skladu', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '25', rcdIn: '30', poles: '2P', rcdVer: 'Nezpožděný', iDelta: '20', tTrip: '21', t5: '10', noTrip: 'OK', ub: '5,1', testBtn: 'OK' });
-  mcb(rp1, 'F1 – Světla sklad', 'Osvětlení skladu', 'B', '10', '1P', '6', 'CYKY-J 3×1,5', { riso: '420', rpe: '0,40', zs: '0,95' });
-  mcb(rp1, 'F2 – Zásuvky sklad', 'Zásuvky ve skladu', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { riso: '300', rpe: '0,45', zs: '1,05' });
+  const fi2 = dev(rp1, 'FI1 – Chránič skladu', 'Chránič skupiny zásuvek skladu', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '25', rcdIn: '30', poles: '2P', rcdVer: 'Nezpožděný', iDelta: '20', tTrip: '21', t5: '10', noTrip: 'OK', ub: '5,1', testBtn: 'OK' });
+  mcb(rp1, 'F1 – Světla sklad', 'Osvětlení skladu', 'B', '10', '1P', '6', 'CYKY-J 3×1,5', { rcdId: fi2.id, riso: '420', rpe: '0,40', zs: '0,95' });
+  mcb(rp1, 'F2 – Zásuvky sklad', 'Zásuvky ve skladu', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { rcdId: fi2.id, riso: '300', rpe: '0,45', zs: '1,05' });
   const rp2 = board(f6, 'RP2 – rozvaděč venku', 'Plastový rozvaděč 2. třídy u vstupu.', { sys: 'TN-S', manufacturer: 'Schneider Electric', type: 'Kaedra', serial: 'RP-2023-007', year: '2023', un: '230', inom: '16', fn: '50', phases: '1fáz', ip: 'IP65', prot: '2. třída', noPlate: true, u1: '230' });
   dev(rp2, 'FA1 – Venkovní zásuvka', 'Venkovní zásuvka u vstupu', { kind: 'rcbo', manufacturer: 'Schneider Electric', characteristic: 'B', rcdType: 'A', rated: '16', rcdIn: '30', poles: '1P+N', icn: '6', rcdVer: 'Nezpožděný', cable: 'CYKY-J 3×2,5', utest: '500', riso: '260', rpe: '0,38', zs: '0,98', iDelta: '23', tTrip: '19', t5: '10', noTrip: 'OK', ub: '5,5', testBtn: 'OK' });
 
