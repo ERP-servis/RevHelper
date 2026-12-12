@@ -59,9 +59,11 @@ function el(tag, attrs, ...kids) {
 }
 const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' });
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
-const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
+const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Přístroj' };
+const DEVICE_KINDS = [['mcb', 'Jistič'], ['rcd', 'Chránič (RCD)'], ['rcbo', 'Jistič-chránič (RCBO)'], ['spd', 'Přepěťová ochrana (SPD)'], ['fuse', 'Pojistka'], ['other', 'Jiný přístroj']];
+const SPD_TYPES = ['Typ 1', 'Typ 1+2', 'Typ 2', 'Typ 3'];
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 23;
+const VERSION = 24;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -129,14 +131,14 @@ function putNode(n) {
   tx.objectStore('nodes').put(n);
   return txDone(tx);
 }
-const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '' });
+const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', iDelta: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '' });
 function normalizeNode(x) {
   const n = {
     id: String(x.id), parentId: x.parentId == null ? null : String(x.parentId), type: x.type,
     name: String(x.name == null ? '' : x.name), description: String(x.description == null ? '' : x.description),
     createdAt: x.createdAt || Date.now(), updatedAt: x.updatedAt || 0
   };
-  if (x.type === 'circuit') n.device = Object.assign(newDevice(), x.device || {});
+  if (x.type === 'circuit') { n.device = Object.assign(newDevice(), x.device || {}); if (!DEVICE_KINDS.some(k => k[0] === n.device.kind)) n.device.kind = 'mcb'; }
   if (x.type === 'building' && x.jobId) n.jobId = String(x.jobId);
   return n;
 }
@@ -255,12 +257,17 @@ const getTheme = () => { try { return localStorage.getItem('theme') || 'auto'; }
 function summary(n) {
   if (n.type === 'circuit' && n.device) {
     const d = n.device, parts = [];
-    const rated = String(d.rated || '').trim(), ch = String(d.characteristic || '').trim(), rcd = String(d.rcdType || '').trim();
-    if (d.kind === 'rcbo') parts.push(['RCBO', rcd, rated ? rated + ' A' : ''].filter(Boolean).join(' '));
-    else if (ch || rated) parts.push(ch && rated ? ch + rated : (ch || rated + ' A'));
-    const cable = String(d.cable || '').trim();
+    const t = k => String(d[k] || '').trim();
+    const rated = t('rated'), A = rated ? rated + ' A' : '', ch = t('characteristic');
+    if (d.kind === 'rcbo') parts.push(['RCBO', t('rcdType'), A, t('rcdIn') ? t('rcdIn') + ' mA' : ''].filter(Boolean).join(' '));
+    else if (d.kind === 'rcd') parts.push(['RCD', t('rcdType'), A, t('rcdIn') ? t('rcdIn') + ' mA' : ''].filter(Boolean).join(' '));
+    else if (d.kind === 'spd') parts.push(['SPD', t('spdType')].filter(Boolean).join(' '));
+    else if (d.kind === 'fuse') parts.push([t('fuseType'), A].filter(Boolean).join(' '));
+    else if (d.kind !== 'other' && (ch || rated)) parts.push(ch && rated ? ch + rated : (ch || A));
+    const cable = t('cable');
     if (cable) parts.push(cable);
-    if (parts.length) return parts.join(' · ');
+    const text = parts.filter(Boolean).join(' · ');
+    if (text) return text;
   }
   return (n.description || '').split(/\r?\n/)[0].trim();
 }
@@ -499,7 +506,7 @@ function renderTree() {
   if (!roots.length) {
     sc.append(el('div', { class: 'empty' }, icon('building', 'big'),
       el('p', { class: 'e1' }, 'Zatím tu nic není.'),
-      el('p', null, 'Začni přidáním budovy, potom do ní vložíš rozvaděče a obvody.')));
+      el('p', null, 'Začni přidáním budovy, potom do ní vložíš rozvaděče a přístroje (jističe, chrániče, přepěťové ochrany).')));
     return;
   }
   const ul = el('ul', { class: 'tree' });
@@ -592,37 +599,65 @@ function renderDetail() {
     el('div', { class: 'panel' }, field('Název', nameIn)));
 
   if (n.type === 'circuit') {
-    const radios = ['mcb', 'rcbo'].map(k => el('label', null,
-      el('input', { type: 'radio', name: 'kind-' + n.id, value: k, checked: (d.kind === k) || (k === 'mcb' && d.kind !== 'rcbo') }),
-      el('span', null, k === 'mcb' ? 'Jistič' : 'Jistič-chránič')));
-    const seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Druh ochranného prvku' }, radios);
+    // druh přístroje určuje, která pole a měřené hodnoty se ukážou; hodnoty skrytých polí zůstávají uložené
     const inp = (key, label, extra) => {
       const i = el('input', Object.assign({ type: 'text', 'aria-label': label, value: d[key] || '', autocomplete: 'off' }, extra || {}));
       i.addEventListener('input', () => { d[key] = i.value; touch(n.id); });
       return i;
     };
-    const chSel = el('select', { 'aria-label': 'Charakteristika' });
-    const chOpts = ['', ...getLists().characteristics];
-    if (d.characteristic && !chOpts.includes(d.characteristic)) chOpts.push(d.characteristic);
-    chOpts.forEach(v => chSel.append(el('option', { value: v }, v || '—')));
-    chSel.value = d.characteristic || '';
-    chSel.addEventListener('change', () => { d.characteristic = chSel.value; touch(n.id); });
-    const fChar = field('Charakteristika', chSel);
-    const fRcd = field('Typ', combo(inp('rcdType', 'Typ chrániče', { placeholder: 'např. A' }), 'rcdTypes'));
-    const syncKind = () => { fChar.hidden = d.kind === 'rcbo'; fRcd.hidden = d.kind !== 'rcbo'; };
-    syncKind();
-    radios.forEach(l => l.firstChild.addEventListener('change', e => { d.kind = e.target.value; syncKind(); touch(n.id); }));
-    box.append(
-      el('div', { class: 'panel' }, el('h3', null, 'Ochranný prvek'), el('div', { style: 'margin-top:10px' }, seg),
-        el('div', { class: 'grid2' },
-          field('Výrobce', combo(inp('manufacturer', 'Výrobce'), 'manufacturers'), 'full'),
-          fChar, fRcd,
-          field('Jmenovitý proud [A]', combo(inp('rated', 'Jmenovitý proud', { inputmode: 'decimal' }), 'rated')),
-          field('Kabel', inp('cable', 'Kabel', { placeholder: 'např. CYKY 3×2,5' }), 'full'))),
-      el('div', { class: 'panel' }, el('h3', null, 'Naměřené hodnoty'),
-        el('div', { class: 'grid2' },
-          field('Riso [MΩ]', inp('riso', 'Riso', { inputmode: 'decimal' })),
-          field('Rpe [Ω]', inp('rpe', 'Rpe', { inputmode: 'decimal' })))));
+    const sel = (key, label, opts) => {
+      const s = el('select', { 'aria-label': label });
+      const all = ['', ...opts];
+      if (d[key] && !all.includes(d[key])) all.push(d[key]);
+      all.forEach(v => s.append(el('option', { value: v }, v || '—')));
+      s.value = d[key] || '';
+      s.addEventListener('change', () => { d[key] = s.value; touch(n.id); });
+      return s;
+    };
+    const num = (key, label, aria) => field(label, inp(key, aria || label.replace(/ \[.*\]$/, ''), { inputmode: 'decimal' }));
+    const FIELDS = {
+      mfr: () => field('Výrobce', combo(inp('manufacturer', 'Výrobce'), 'manufacturers'), 'full'),
+      char: () => field('Charakteristika', sel('characteristic', 'Charakteristika', getLists().characteristics)),
+      rcdType: () => field('Typ', combo(inp('rcdType', 'Typ chrániče', { placeholder: 'např. A' }), 'rcdTypes')),
+      rated: () => field('Jmenovitý proud [A]', combo(inp('rated', 'Jmenovitý proud', { inputmode: 'decimal' }), 'rated')),
+      rcdIn: () => num('rcdIn', 'IΔn [mA]', 'Jmenovitý reziduální proud IΔn'),
+      cable: () => field('Kabel', inp('cable', 'Kabel', { placeholder: 'např. CYKY 3×2,5' }), 'full'),
+      spdType: () => field('Typ SPD', sel('spdType', 'Typ SPD', SPD_TYPES)),
+      uc: () => num('uc', 'Uc [V]', 'Uc'),
+      up: () => num('up', 'Up [kV]', 'Up'),
+      spdFuse: () => field('Předřazená pojistka', inp('spdFuse', 'Předřazená pojistka', { placeholder: 'např. gG 40 A' }), 'full'),
+      fuseType: () => field('Typ pojistky', inp('fuseType', 'Typ pojistky', { placeholder: 'např. gG' })),
+      riso: () => num('riso', 'Riso [MΩ]', 'Riso'),
+      rpe: () => num('rpe', 'Rpe [Ω]', 'Rpe'),
+      zs: () => num('zs', 'Zs [Ω]', 'Zs'),
+      iDelta: () => num('iDelta', 'IΔ [mA]', 'Vybavovací proud IΔ'),
+      tTrip: () => num('tTrip', 't [ms]', 'Vybavovací čas t'),
+      ub: () => num('ub', 'Ub [V]', 'Dotykové napětí Ub'),
+      indic: () => field('Indikace SPD', sel('indic', 'Indikace SPD', ['OK', 'Vadná']))
+    };
+    const LAYOUT = {
+      mcb:   { prot: ['mfr', 'char', 'rated', 'cable'], meas: ['riso', 'rpe', 'zs'] },
+      rcd:   { prot: ['mfr', 'rcdType', 'rated', 'rcdIn'], meas: ['iDelta', 'tTrip', 'ub'] },
+      rcbo:  { prot: ['mfr', 'rcdType', 'rated', 'rcdIn', 'cable'], meas: ['riso', 'rpe', 'zs', 'iDelta', 'tTrip', 'ub'] },
+      spd:   { prot: ['mfr', 'spdType', 'uc', 'up', 'spdFuse'], meas: ['rpe', 'indic'] },
+      fuse:  { prot: ['mfr', 'fuseType', 'rated', 'cable'], meas: ['riso', 'rpe', 'zs'] },
+      other: { prot: ['mfr', 'cable'], meas: ['riso', 'rpe'] }
+    };
+    const kindSel = el('select', { 'aria-label': 'Druh přístroje' }, DEVICE_KINDS.map(([k, l]) => el('option', { value: k }, l)));
+    kindSel.value = d.kind;
+    const devBox = el('div', { class: 'devbox' });
+    const fillDev = () => {
+      closeCombo();
+      const L = LAYOUT[kindSel.value] || LAYOUT.mcb;
+      devBox.textContent = '';
+      devBox.append(
+        el('div', { class: 'panel' }, el('h3', null, 'Přístroj'), el('div', { style: 'margin-top:10px' }, field('Druh přístroje', kindSel)),
+          el('div', { class: 'grid2' }, L.prot.map(k => FIELDS[k]()))),
+        el('div', { class: 'panel' }, el('h3', null, 'Naměřené hodnoty'), el('div', { class: 'grid2' }, L.meas.map(k => FIELDS[k]()))));
+    };
+    kindSel.addEventListener('change', () => { d.kind = kindSel.value; touch(n.id); fillDev(); });
+    fillDev();
+    box.append(devBox);
   }
 
   const ta = el('textarea', { 'aria-label': 'Popis', placeholder: 'Popis, poznámky, zjištěné nedostatky…', value: n.description || '' });
@@ -643,20 +678,25 @@ function renderDetail() {
       el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'board', 'tree') }, isBoard ? '+ Podrozvaděč' : '+ Rozvaděč'));
     const sec = el('section', null, head);
     if (isBoard) {
-      // rychlé přidávání obvodů za sebou: napsat název, Enter, pole zůstane pro další
-      const inp = el('input', { type: 'text', 'aria-label': 'Název nového obvodu', placeholder: 'Nový obvod: název a Enter', autocomplete: 'off', enterkeyhint: 'done' });
+      // rychlé přidávání přístrojů za sebou: vybrat druh, napsat název, Enter, pole zůstane pro další
+      let lastKind = 'mcb'; try { lastKind = localStorage.getItem('lastKind') || 'mcb'; } catch (e) {}
+      if (!DEVICE_KINDS.some(k => k[0] === lastKind)) lastKind = 'mcb';
+      const kindPick = el('select', { 'aria-label': 'Druh nového přístroje' }, DEVICE_KINDS.map(([k, l]) => el('option', { value: k }, l)));
+      kindPick.value = lastKind;
+      kindPick.addEventListener('change', () => { try { localStorage.setItem('lastKind', kindPick.value); } catch (e) {} });
+      const inp = el('input', { type: 'text', 'aria-label': 'Název nového přístroje', placeholder: 'Název přístroje a Enter', autocomplete: 'off', enterkeyhint: 'done' });
       let busy = false;
-      const addCircuit = async e => {
+      const addDevice = async e => {
         e.preventDefault();
         const name = inp.value.trim();
         if (!name || busy) { inp.focus(); return; }
         busy = true;
-        const c = await createNode(n.id, 'circuit', name);
+        const c = await createNode(n.id, 'circuit', name, kindPick.value);
         busy = false;
         if (c) { inp.value = ''; fillKids(); renderTree(); }
         inp.focus();
       };
-      sec.append(el('form', { class: 'quickadd', onsubmit: addCircuit }, inp, el('button', { type: 'submit', class: 'btn' }, '+ Obvod')));
+      sec.append(el('form', { class: 'quickadd', onsubmit: addDevice }, kindPick, inp, el('button', { type: 'submit', class: 'btn' }, '+ Přístroj')));
     }
     sec.append(content);
     box.append(sec);
@@ -676,7 +716,7 @@ function renderDetail() {
 }
 
 /* ---------- přidání a smazání položky ---------- */
-/* Typ nové položky se nevybírá, vyplývá z místa: do budovy rozvaděč, do rozvaděče obvod nebo podrozvaděč.
+/* Typ nové položky se nevybírá, vyplývá z místa: do budovy rozvaděč, do rozvaděče přístroj nebo podrozvaděč.
    addMode: 'tree' (po přidání se položka otevře) | 'hrom' (budova přidaná z karty Hromosvod, zůstane se na ní);
    addEdit = id budovy při přejmenování */
 let addParent = null, addType = 'building', addMode = 'tree', addEdit = null;
@@ -684,18 +724,18 @@ function openAdd(parentId, type, mode) {
   flush();
   addParent = parentId; addType = type; addMode = mode || 'tree'; addEdit = null;
   const p = parentId ? nodes.get(parentId) : null;
-  $('#addTitle').textContent = type === 'building' ? 'Nová budova' : type === 'circuit' ? 'Nový obvod' : (p && p.type === 'board' ? 'Nový podrozvaděč' : 'Nový rozvaděč');
-  $('#addName').placeholder = type === 'building' ? 'např. Rodinný dům' : type === 'circuit' ? 'např. Obvod 12 – zásuvky' : 'např. RB1';
+  $('#addTitle').textContent = type === 'building' ? 'Nová budova' : type === 'circuit' ? 'Nový přístroj' : (p && p.type === 'board' ? 'Nový podrozvaděč' : 'Nový rozvaděč');
+  $('#addName').placeholder = type === 'building' ? 'např. Rodinný dům' : type === 'circuit' ? 'např. F1/3 – zásuvky' : 'např. RB1';
   $('#addDelete').hidden = true; $('#addOk').textContent = 'Přidat';
   $('#addName').value = '';
   $('#dlgAdd').showModal();
   $('#addName').focus();
 }
 /* vytvoří a uloží uzel; vrací ho (nebo null při chybě) */
-async function createNode(parentId, type, name) {
+async function createNode(parentId, type, name, kind) {
   const now = Date.now();
   const n = { id: uuid(), parentId, type, name, description: '', createdAt: now, updatedAt: now };
-  if (type === 'circuit') n.device = newDevice();
+  if (type === 'circuit') { n.device = newDevice(); if (kind) n.device.kind = kind; }
   if (type === 'building') n.jobId = activeJob;
   nodes.set(n.id, n);
   try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return null; }
@@ -996,7 +1036,7 @@ function renderSettings() {
     el('div', { class: 'panel' }, el('h3', null, 'Vzhled'), el('div', { style: 'margin:10px 0 8px' }, seg), el('p', { class: 'hint' }, 'Auto se řídí nastavením zařízení.')),
     el('div', { class: 'panel' }, el('h3', null, 'Záloha a přenos dat'), el('p', { class: 'hint', style: 'margin:6px 0 10px' }, 'Záloha všech zakázek, položek, fotografií, náčrtů a svodů do souboru, nebo načtení ze souboru.'),
       el('button', { type: 'button', class: 'btn', id: 'bkOpen', onclick: openBackup }, 'Záloha…')),
-    el('p', { class: 'hint', style: 'margin:4px 2px 12px' }, 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u obvodů.'));
+    el('p', { class: 'hint', style: 'margin:4px 2px 12px' }, 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u přístrojů.'));
   for (const key in LIST_DEFS) v.append(listPanel(key));
   v.append(el('p', { class: 'foot' }, 'RevHelper · verze ' + VERSION + ' (' + BUILD_DATE + ')'));
 }

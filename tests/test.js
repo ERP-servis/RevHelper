@@ -134,14 +134,14 @@ async function suite(browser, cfg) {
   check(`[${L}] hodnoty po reloadu`, vals.m === 'ABB' && vals.c === 'B' && vals.r === '16' && vals.k === 'CYKY 3×2,5' && vals.ri === '250' && vals.rp === '0,32' && vals.d.startsWith('Zásuvky'), vals);
 
   // RCBO
-  await page.locator('#detailPane .seg label:has-text("Jistič-chránič")').click();
+  await page.selectOption('#detailPane select[aria-label="Druh přístroje"]', 'rcbo');
   check(`[${L}] RCBO: Charakteristika skryta, Typ viditelný`,
     !(await page.locator('#detailPane select[aria-label="Charakteristika"]').isVisible()) && await page.locator('#detailPane input[aria-label="Typ chrániče"]').isVisible());
   await detailInput(page, 'Typ chrániče').fill('A');
   await detailInput(page, 'Jmenovitý proud').fill('20');
   await page.waitForFunction(() => [...document.querySelectorAll('#treeScroll .rsum')].some(e => e.textContent.startsWith('RCBO')));
   check(`[${L}] souhrn RCBO A 20 A · CYKY 3×2,5`, (await summaries(page)).includes('RCBO A 20 A · CYKY 3×2,5'), await summaries(page));
-  await page.locator('#detailPane .seg label:has-text("Jistič")').first().click();
+  await page.selectOption('#detailPane select[aria-label="Druh přístroje"]', 'mcb');
   await page.waitForTimeout(600);
   check(`[${L}] zpět na Jistič: hodnoty zachovány (B20)`, (await summaries(page)).includes('B20 · CYKY 3×2,5'), await summaries(page));
 
