@@ -11,10 +11,10 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v3 (stores nodes, photos+index nodeId, drawings, jobs). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v35. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v36. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
-## Změny proti původnímu zadání (verze 6 až 35)
+## Změny proti původnímu zadání (verze 6 až 36)
 - Karta „Kreslení“ je přejmenovaná na **Hromosvod** (titulek, `aria-label` záložky, hash `#/hromosvod`; starý `#/kresleni` funguje jako alias). Obsahuje přepínač **Náčrt / Svody (n)**.
 - Náčrt (půdorys budovy, vedení hromosvodu na střeše, pozice svodů) má nástroje **Pero** (volný pohyb), **Úsečka** (tažení od bodu k bodu, přichytává se ke koncům existujících čar a k úhlům po 45°), Guma, Posun. Úsečka je tah se dvěma body, takže guma, zpět/znovu i záloha fungují beze změny. Volba barvy/tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečku).
 - **Seznam svodů**: pořadové číslo + zemní odpor [Ω] (volný text), v `drawings` pod id `svody` ({items:[{id,no,r}], updatedAt}), bez změny verze DB. Záloha má klíč `svody`; při načtení vyhrává novější `updatedAt` (stejně jako náčrt).
@@ -32,6 +32,7 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - **Migrace (v18):** `migrate()` (při startu i po importu) přiřadí budovy bez `jobId` do zakázky `legacy` („Původní data“) a starý jediný náčrt (`main`) a svody (`svody`) přesune k první budově. Záloha verze 3 má klíče `jobs` a `drawings` (všechny záznamy náčrtů a svodů); starší klíče `drawing` a `svody` import dál čte. Jediná existující zakázka se při startu vybere sama; aplikace se vždy spouští na kartě Zakázky (od v22).
 
 ## Rozhodnutí tam, kde zadání mlčelo
+- **Rozvaděč (v36):** navíc soustava (TN-C, TN-S, TN-C-S; TT a IT záměrně ne), přívod (kabel ze seznamu `cables`), jištění přívodu, „Výrobní štítek chybí“ (`noPlate`) a tlačítko „Kopírovat rozvaděč“ (`copyBoard()`: kopíruje i podrozvaděče a přístroje, nekopíruje naměřené hodnoty, výrobní číslo ani fotky). Seznamů v Nastavení 19.
 - **Rozvaděč (v35):** uzel `board` má objekt `board` (`newBoard()`): výrobce, typ, výrobní číslo, rok, Un, In, f, počet fází (1fáz / 3fáz), IP, PEN / 2. třída + naměřené U L1 (L2, L3 jen u 3fáz) a impedance Z (jen když není 2. třída). Zadává se v detailu rozvaděče (nový rozvaděč se po vytvoření hned otevře). V protokolu je u každého rozvaděče tabulka údajů a naměřených hodnot nad tabulkou přístrojů. Seznamy v Nastavení: výrobci rozvaděčů, Un, In, f, IP (celkem 18).
 - **Seznamy v Nastavení (v32):** každý seznam je sbalitelná sekce (`<details class="lpanel">`, ve výchozím stavu sbalená, s počtem položek). Všechny nabídky v aplikaci jsou editovatelné seznamy (`LIST_DEFS`): výrobci, charakteristiky, proudy, póly, Icn, typy RCD, provedení RCD, zkušební napětí, typy SPD, předřazené jištění SPD, typy a velikosti pojistek, kabely. Pevně zůstávají jen druhy přístrojů a OK / Vadná.
 - **Pořadí položek (v31):** děti se řadí podle pole `order` (číslo, není-li, tak `createdAt`, tedy podle přidání, ne abecedně); v seznamu Obsah jsou u každé položky tlačítka ▲ ▼ (`moveNode()`, přečísluje všechny sourozence). V rozvaděči už není tlačítko „+ Podrozvaděč“ (podrozvaděče vzniklé dříve zůstávají).

@@ -264,7 +264,7 @@ async function suite(browser, cfg) {
   // nastavení
   await page.click('#tabSet');
   await page.waitForSelector('#setView .panel');
-  check(`[${L}] nastavení: 18 sbalených seznamů`, await page.locator('#setView details[data-list]').count() === 18 && await page.locator('#setView details[data-list][open]').count() === 0);
+  check(`[${L}] nastavení: 19 sbalených seznamů`, await page.locator('#setView details[data-list]').count() === 19 && await page.locator('#setView details[data-list][open]').count() === 0);
   await page.evaluate(() => document.querySelectorAll('#setView details').forEach(d => { d.open = true; }));
   check(`[${L}] přepínač vzhledu už není v horní liště`, await page.locator('#topActions *').count() === 0);
   await page.locator('#setView .seg label:has-text("Světlý")').click();

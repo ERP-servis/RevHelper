@@ -73,7 +73,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 35;
+const VERSION = 36;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -141,7 +141,7 @@ function putNode(n) {
   tx.objectStore('nodes').put(n);
   return txDone(tx);
 }
-const newBoard = () => ({ manufacturer: '', type: '', serial: '', year: '', un: '', inom: '', fn: '', phases: '', ip: '', prot: '', u1: '', u2: '', u3: '', z: '' });
+const newBoard = () => ({ sys: '', feed: '', feedProt: '', noPlate: false, manufacturer: '', type: '', serial: '', year: '', un: '', inom: '', fn: '', phases: '', ip: '', prot: '', u1: '', u2: '', u3: '', z: '' });
 const BOARD_PHASES = ['1fáz', '3fáz'], BOARD_PROT = ['PEN', '2. třída'];
 const BOARD_VOLT_HINT = '207–253 V (230 V ±10 %)';
 const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '' });
@@ -250,6 +250,7 @@ const LIST_DEFS = {
   spdFuses: { title: 'Předřazené jištění SPD', sort: 'none', hint: 'Nabídka u pole Předřazená pojistka přepěťové ochrany. Pořadí podle zadání.', def: ['gG 16 A', 'gG 25 A', 'gG 32 A', 'gG 40 A', 'gG 50 A', 'gG 63 A'] },
   fuseTypes: { title: 'Typy pojistek', sort: 'none', hint: 'Nabídka u pole Typ pojistky. Pořadí podle zadání.', def: ['gG', 'gL', 'aM', 'gR', 'aR', 'gS'] },
   fuseSizes: { title: 'Velikosti pojistek', sort: 'none', hint: 'Nabídka u pole Velikost pojistky. Pořadí podle zadání.', def: ['D01', 'D02', 'D03', 'NH000', 'NH00', 'NH1', 'NH2', 'NH3'] },
+  boardSys: { title: 'Soustavy sítě', sort: 'none', hint: 'Nabídka u pole Soustava v rozvaděči. Pořadí podle zadání.', def: ['TN-C', 'TN-S', 'TN-C-S'] },
   boardMakers: { title: 'Výrobci rozvaděčů', sort: 'alpha', hint: 'Nabídka u pole Výrobce v rozvaděči. Řazeno abecedně.', def: ['ABB', 'Eaton', 'Hager', 'Legrand', 'OEZ', 'Rittal', 'Schneider Electric', 'Siemens'] },
   boardUn: { title: 'Jmenovité napětí rozvaděče [V]', sort: 'none', hint: 'Nabídka u pole Jmenovité napětí. Pořadí podle zadání.', def: ['230', '400', '230/400'] },
   boardIn: { title: 'Jmenovitý proud rozvaděče [A]', sort: 'num', hint: 'Nabídka u pole Jmenovitý proud rozvaděče. Řazeno číselně.', def: ['16', '25', '32', '40', '50', '63', '80', '100', '125', '160', '200', '250'] },
@@ -837,7 +838,11 @@ function renderDetail() {
           field('Jmenovitá frekvence [Hz]', bsel('fn', 'Jmenovitá frekvence', getLists().boardFn)),
           field('Počet fází', bsel('phases', 'Počet fází', BOARD_PHASES, fillMeas)),
           field('Krytí (IP)', bsel('ip', 'Krytí IP', getLists().boardIp)),
-          field('PEN / 2. třída', bsel('prot', 'PEN nebo 2. třída', BOARD_PROT, fillMeas)))),
+          field('PEN / 2. třída', bsel('prot', 'PEN nebo 2. třída', BOARD_PROT, fillMeas)),
+          field('Soustava', bsel('sys', 'Soustava sítě', getLists().boardSys)),
+          field('Přívod (kabel, vodič)', combo(bin('feed', 'Přívod rozvaděče', { placeholder: 'např. CYKY-J 5×16' }), 'cables'), 'full'),
+          field('Jištění přívodu', bin('feedProt', 'Jištění přívodu', { placeholder: 'např. B 63 A, gG 63 A' }), 'full'),
+          (() => { const c = el('input', { type: 'checkbox', 'aria-label': 'Výrobní štítek chybí' }); c.checked = !!b.noPlate; c.addEventListener('change', () => { b.noPlate = c.checked; touch(n.id); }); return el('label', { class: 'chk full' }, c, el('span', null, 'Výrobní štítek chybí')); })())),
         measBox);
       fillMeas();
     }
@@ -853,6 +858,7 @@ function renderDetail() {
       el('button', { type: 'button', class: 'btn', onclick: () => { photoTarget = n.id; $('#fileGallery').click(); } }, icon('image'), 'Z galerie'),
       status),
     el('div', { id: 'pgrid' })));
+  if (n.type === 'board') box.append(el('button', { type: 'button', class: 'btn block', id: 'copyBoard', onclick: () => copyBoard(n.id) }, 'Kopírovat rozvaděč (bez naměřených hodnot)'));
   box.append(el('button', { type: 'button', class: 'btn danger block', onclick: () => deleteNode(n.id) }, 'Smazat tuto položku'));
   pane.append(box);
   renderPhotos(n.id);
@@ -885,6 +891,32 @@ async function createNode(parentId, type, name, kind) {
   try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return null; }
   if (parentId) { expanded.add(parentId); saveExpanded(); }
   return n;
+}
+/* kopie rozvaděče i s obsahem (podrozvaděče, přístroje); změřené hodnoty a výrobní číslo se nekopírují, fotky také ne */
+const MEAS_KEYS = ['riso', 'rpe', 'zs', 'iDelta', 'tTrip', 't5', 'noTrip', 'ub', 'testBtn', 'indic'];
+async function copyBoard(id) {
+  const src = nodes.get(id);
+  if (!src || src.type !== 'board') return;
+  flush();
+  const cm = childMap(), now = Date.now(), made = [];
+  let seq = 0;
+  const clone = (n, parentId, top) => {
+    const c = JSON.parse(JSON.stringify(n));
+    c.id = uuid(); c.parentId = parentId; c.createdAt = now + seq++; c.updatedAt = now; delete c.order;
+    if (top) c.name = n.name + ' (kopie)';
+    if (c.board) Object.assign(c.board, { u1: '', u2: '', u3: '', z: '' }, top ? { serial: '' } : {});
+    if (c.device) MEAS_KEYS.forEach(k => { c.device[k] = ''; });
+    made.push(c);
+    for (const k of cm.get(n.id) || []) clone(k, c.id, false);
+    return c;
+  };
+  const top = clone(src, src.parentId, true);
+  const tx = db.transaction('nodes', 'readwrite');
+  made.forEach(c => tx.objectStore('nodes').put(c));
+  try { await txDone(tx); } catch (err) { alertMsg('Kopírování se nezdařilo: ' + err.message); return; }
+  made.forEach(c => nodes.set(c.id, c));
+  if (src.parentId) { expanded.add(src.parentId); saveExpanded(); }
+  go(top.id);
 }
 function openBuilding(id) {
   const n = nodes.get(id);
@@ -1402,11 +1434,11 @@ function deviceParams(d) {
   else p = [t('manufacturer'), chA, t('poles'), u('icn', 'kA', 'Icn'), t('cable')];
   return p.filter(Boolean).join(', ');
 }
-function boardHasData(b) { return !!b && Object.keys(newBoard()).some(k => String(b[k] || '').trim()); }
+function boardHasData(b) { return !!b && Object.keys(newBoard()).some(k => b[k] === true || (typeof b[k] === 'string' && b[k].trim())); }
 /* údaje o rozvaděči a jeho naměřené hodnoty (napětí L2, L3 jen u 3fáz, impedance jen když není 2. třída) */
 function protBoardInfo(b) {
   const t = k => String(b[k] || '').trim(), three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
-  const data = [['Výrobce', t('manufacturer')], ['Typ', t('type')], ['Výrobní číslo', t('serial')], ['Rok výroby', t('year')], ['Un [V]', t('un')], ['In [A]', t('inom')],
+  const data = [['Soustava', t('sys')], ['Přívod', t('feed')], ['Jištění přívodu', t('feedProt')], ['Štítek', b.noPlate ? 'chybí' : 'je'], ['Výrobce', t('manufacturer')], ['Typ', t('type')], ['Výrobní číslo', t('serial')], ['Rok výroby', t('year')], ['Un [V]', t('un')], ['In [A]', t('inom')],
     ['f [Hz]', t('fn')], ['Fáze', t('phases')], ['IP', t('ip')], ['PEN / 2. třída', t('prot')]];
   const meas = [['U L1 [V]', t('u1')]];
   if (three) meas.push(['U L2 [V]', t('u2')], ['U L3 [V]', t('u3')]);
