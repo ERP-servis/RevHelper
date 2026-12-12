@@ -425,7 +425,10 @@ async function suite(browser, cfg) {
   await page.click('#tabSet');
   await page.click('#demoBtn');
   await page.waitForSelector('#protView table');
-  check(`[${L}] protokol ukázkové zakázky: 9 přístrojů ve dvou rozvaděčích, 14 sloupců, bez údajů o zákazníkovi`, await page.locator('#protView .ptable > table tbody tr').count() === 9 && await page.locator('#protView .ptable > table tbody tr').first().locator('td').count() === 14 && !/Ukázkový zákazník/.test(await page.textContent('.protdoc')));
+  check(`[${L}] protokol ukázkové zakázky: 13 přístrojů ve třech rozvaděčích, 14 sloupců, bez údajů o zákazníkovi`, await page.locator('#protView .ptable > table tbody tr').count() === 13 && await page.locator('#protView .ptable > table tbody tr').first().locator('td').count() === 14 && !/Ukázkový zákazník/.test(await page.textContent('.protdoc')));
+  await page.evaluate(() => { location.hash = '#/schema'; });
+  await page.waitForSelector('#schemaView .sheet svg');
+  check(`[${L}] schéma ukázkové zakázky: 3 listy`, await page.locator('#schemaView .sheet').count() === 3);
   check(`[${L}] bez chyb v konzoli`, page.errors.length === 0, page.errors);
   await ctx.close();
 }

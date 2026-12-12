@@ -3,7 +3,7 @@
 PWA pro revizní techniky elektroinstalací. Čisté HTML + CSS + vanilla JS, bez frameworků, bez build kroku, bez externích zdrojů, celé rozhraní česky. Plné zadání: `docs/ZADANI.md` (je závazné, včetně kapitoly 15 „Známé nástrahy“).
 
 ## Soubory
-index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, routing), draw.js (karta Hromosvod – náčrt, globální `Draw`), sw.js, manifest.webmanifest, 3 PNG ikony. Pořadí skriptů: draw.js, pak app.js. draw.js používá globály z app.js (`el`, `icon`, `db`, `txDone`) až za běhu.
+index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, routing), draw.js (karta Hromosvod – náčrt, globální `Draw`), schema.js (jednopólové schéma rozvaděče, globální `Schema`), sw.js, manifest.webmanifest, 3 PNG ikony. Pořadí skriptů: draw.js, schema.js, pak app.js. draw.js používá globály z app.js (`el`, `icon`, `db`, `txDone`) až za běhu.
 
 ## Pravidla
 - Cesty jen relativní (běží i v podsložce). Žádné CDN a externí zdroje.
@@ -11,10 +11,10 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v3 (stores nodes, photos+index nodeId, drawings, jobs). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v37. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v38. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
-## Změny proti původnímu zadání (verze 6 až 37)
+## Změny proti původnímu zadání (verze 6 až 38)
 - Karta „Kreslení“ je přejmenovaná na **Hromosvod** (titulek, `aria-label` záložky, hash `#/hromosvod`; starý `#/kresleni` funguje jako alias). Obsahuje přepínač **Náčrt / Svody (n)**.
 - Náčrt (půdorys budovy, vedení hromosvodu na střeše, pozice svodů) má nástroje **Pero** (volný pohyb), **Úsečka** (tažení od bodu k bodu, přichytává se ke koncům existujících čar a k úhlům po 45°), Guma, Posun. Úsečka je tah se dvěma body, takže guma, zpět/znovu i záloha fungují beze změny. Volba barvy/tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečku).
 - **Seznam svodů**: pořadové číslo + zemní odpor [Ω] (volný text), v `drawings` pod id `svody` ({items:[{id,no,r}], updatedAt}), bez změny verze DB. Záloha má klíč `svody`; při načtení vyhrává novější `updatedAt` (stejně jako náčrt).
@@ -32,6 +32,7 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - **Migrace (v18):** `migrate()` (při startu i po importu) přiřadí budovy bez `jobId` do zakázky `legacy` („Původní data“) a starý jediný náčrt (`main`) a svody (`svody`) přesune k první budově. Záloha verze 3 má klíče `jobs` a `drawings` (všechny záznamy náčrtů a svodů); starší klíče `drawing` a `svody` import dál čte. Jediná existující zakázka se při startu vybere sama; aplikace se vždy spouští na kartě Zakázky (od v22).
 
 ## Rozhodnutí tam, kde zadání mlčelo
+- **Schéma a přívod (v38):** `#/schema` (všechny rozvaděče zakázky) a `#/schema/<id>` (rozvaděč + jeho podružné; tlačítko „Jednopólové schéma“ v detailu rozvaděče, „Schéma“ u zakázky). `schema.js` kreslí SVG listy A4 na šířku (276 × 189 mm, tisk 1 : 1 přes `window.print()`): tabulky údajů, naměřených hodnot a přívodu, sběrnice, značky přístrojů (jistič, RCD, RCBO, SPD, pojistka), tabulka pod schématem a razítko; nejvýše 10 přístrojů na list, dál další list. U podružného rozvaděče se kabel a jištění přívodu přebírají z napájejícího přístroje (`feedInfo()`, pole jsou zamčená). Ukázková zakázka je kompletně vyplněná a při dalším vložení se nahradí.
 - **Podružné rozvaděče (v37):** přístroj (jistič) se v detailu spáruje s rozvaděčem, který napájí (`linkBoard()`, pole „Napájí rozvaděč“ nebo „+ Nový podružný rozvaděč“). Rozvaděč pak má `parentId` = id přístroje (jinak parentId = rozvaděč / budova), takže ve stromu visí pod přístrojem; `feederOf()` / `fedBoardOf()` poznají vazbu, souhrn ukazuje „Podružný · napájen z …“ a „napájí …“. Rozvaděče lze párovat jen v rámci budovy a ne do vlastního předka. Protokol prochází i podružné rozvaděče (sloupec „Napájen z“). Smazání přístroje smaže i jeho podružný rozvaděč.
 - **Rozvaděč (v36):** navíc soustava (TN-C, TN-S, TN-C-S; TT a IT záměrně ne), přívod (kabel ze seznamu `cables`), jištění přívodu, „Výrobní štítek chybí“ (`noPlate`) a tlačítko „Kopírovat rozvaděč“ (`copyBoard()`: kopíruje i podrozvaděče a přístroje, nekopíruje naměřené hodnoty, výrobní číslo ani fotky). Seznamů v Nastavení 19.
 - **Rozvaděč (v35):** uzel `board` má objekt `board` (`newBoard()`): výrobce, typ, výrobní číslo, rok, Un, In, f, počet fází (1fáz / 3fáz), IP, PEN / 2. třída + naměřené U L1 (L2, L3 jen u 3fáz) a impedance Z (jen když není 2. třída). Zadává se v detailu rozvaděče (nový rozvaděč se po vytvoření hned otevře). V protokolu je u každého rozvaděče tabulka údajů a naměřených hodnot nad tabulkou přístrojů. Seznamy v Nastavení: výrobci rozvaděčů, Un, In, f, IP (celkem 18).
