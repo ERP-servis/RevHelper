@@ -61,7 +61,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 19;
+const VERSION = 20;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -304,14 +304,12 @@ function route(force) {
   if (r.v === 'jobs') {
     revokeThumbs();
     act.append(
-      el('button', { type: 'button', class: 'btn', onclick: openBackup }, 'Záloha'),
       el('button', { type: 'button', class: 'btn primary', onclick: () => openJob(null) }, '+ Zakázka'));
     renderJobs();
   } else if (r.v === 'tree') {
     lastTreeHash = key;
     try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
     const blocked = !!gate('elektro');
-    act.append(el('button', { type: 'button', class: 'btn', onclick: openBackup }, 'Záloha'));
     if (!blocked) act.append(el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'tree') }, '+ Budova'));
     selId = blocked ? null : r.id;
     if (selId && nodes.has(selId) && rootJob(nodes.get(selId)) !== activeJob) selId = null;
@@ -965,6 +963,8 @@ function renderSettings() {
       onchange: () => { try { localStorage.setItem('theme', val); } catch (e) {} applyTheme(val); } }), el('span', null, icon(ic), label))));
   v.append(
     el('div', { class: 'panel' }, el('h3', null, 'Vzhled'), el('div', { style: 'margin:10px 0 8px' }, seg), el('p', { class: 'hint' }, 'Auto se řídí nastavením zařízení.')),
+    el('div', { class: 'panel' }, el('h3', null, 'Záloha a přenos dat'), el('p', { class: 'hint', style: 'margin:6px 0 10px' }, 'Záloha všech zakázek, položek, fotografií, náčrtů a svodů do souboru, nebo načtení ze souboru.'),
+      el('button', { type: 'button', class: 'btn', id: 'bkOpen', onclick: openBackup }, 'Záloha…')),
     el('p', { class: 'hint', style: 'margin:4px 2px 12px' }, 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u obvodů.'));
   for (const key in LIST_DEFS) v.append(listPanel(key));
   v.append(el('p', { class: 'foot' }, 'RevHelper · verze ' + VERSION + ' (' + BUILD_DATE + ')'));

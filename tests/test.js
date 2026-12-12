@@ -54,7 +54,7 @@ async function suite(browser, cfg) {
   await page.waitForSelector('.tabbar');
   check(`[${L}] bez zakázky se začíná na kartě Zakázky (prázdný stav)`, (await page.textContent('#topTitle')) === 'Zakázky' && await page.locator('#jobsView .empty').isVisible());
   check(`[${L}] spodní lišta má 4 ikonová tlačítka`, await page.locator('.tabbar .tab').count() === 4);
-  check(`[${L}] tlačítka v horní liště (Záloha, + Zakázka)`, await page.locator('#topActions button').count() === 2);
+  check(`[${L}] tlačítko v horní liště (+ Zakázka)`, await page.locator('#topActions button').count() === 1);
   if (cfg.theme === 'dark') check(`[${L}] data-theme=dark z localStorage`, await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark');
   // karty bez vybrané zakázky
   await page.click('#tabRev');
@@ -73,7 +73,7 @@ async function suite(browser, cfg) {
   await page.waitForFunction(() => !document.getElementById('dlgJob').open);
   check(`[${L}] zakázka vytvořena a vybrána`, (await page.locator('.job.active .jname').textContent()) === 'Test a.s.' && (await page.locator('.job.active .tag').allTextContents()).join() === 'Elektroinstalace,Hromosvod');
   await page.click('#tabRev');
-  check(`[${L}] strom zakázky je prázdný, v liště Záloha a + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Zatím tu nic není' }).isVisible() && await page.locator('#topActions button').count() === 2);
+  check(`[${L}] strom zakázky je prázdný, v liště jen + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Zatím tu nic není' }).isVisible() && await page.locator('#topActions button').count() === 1);
   check(`[${L}] pod titulkem je název zakázky`, (await page.textContent('#topSub')) === 'Test a.s. · 2026/001', await page.textContent('#topSub'));
 
   // budova
@@ -315,7 +315,7 @@ async function suite(browser, cfg) {
 
   // záloha
   await backToTree(page);
-  await page.click('#topActions .btn:not(.primary)');
+  await page.click('#tabSet'); await page.click('#bkOpen');
   await page.waitForSelector('#dlgBackup[open]');
   await page.waitForFunction(() => document.getElementById('bkInfo').textContent.includes('položek: 3'));
   check(`[${L}] info v záloze`, (await page.textContent('#bkInfo')).startsWith('Zakázek: 1, položek: 3, fotografií: 1.'), await page.textContent('#bkInfo'));
@@ -334,13 +334,14 @@ async function suite(browser, cfg) {
   const st = JSON.parse(fs.readFileSync(`/tmp/struct-${L}.json`, 'utf8'));
   check(`[${L}] záloha jen struktura bez fotek`, st.photos.length === 0 && /struktura/.test(dl2.suggestedFilename()));
   await page.click('#bkClose');
+  await page.click('#tabRev');
 
   // čistý profil
   const c2 = await newCtx(browser, cfg);
   const p2 = c2.page;
   await p2.goto(URL);
   await p2.waitForSelector('.tabbar');
-  await p2.click('#topActions .btn:not(.primary)');
+  await p2.click('#tabSet'); await p2.click('#bkOpen');
   await p2.setInputFiles('#bkImport', bkPath);
   await p2.waitForFunction(() => document.getElementById('bkMsg').textContent.startsWith('Hotovo'));
   const msg = await p2.textContent('#bkMsg');
@@ -366,16 +367,17 @@ async function suite(browser, cfg) {
   // novější místní popis se nepřepíše
   await p2.locator('#detailPane textarea').fill('NOVĚJŠÍ POPIS');
   await p2.waitForTimeout(800);
-  await p2.click('#topActions .btn:not(.primary)').catch(async () => { await backToTree(p2); await p2.click('#topActions .btn:not(.primary)'); });
+  await p2.click('#tabSet'); await p2.click('#bkOpen');
   await p2.setInputFiles('#bkImport', `/tmp/struct-${L}.json`);
   await p2.waitForFunction(() => document.getElementById('bkMsg').textContent.startsWith('Hotovo'));
   const msg2 = await p2.textContent('#bkMsg');
   check(`[${L}] opakovaný import nic nepřepíše`, msg2.startsWith('Hotovo. Nových zakázek: 0, nových položek: 0, aktualizovaných: 0, ponechaných (místní je novější): 3, nových fotografií: 0.'), msg2);
   await p2.click('#bkClose');
+  await p2.click('#tabRev');
   check(`[${L}] popis zůstal novější`, (await p2.locator('#detailPane textarea').inputValue()) === 'NOVĚJŠÍ POPIS');
   // neplatný soubor
   fs.writeFileSync('/tmp/bad.json', '{"x":1}');
-  await p2.click('#topActions .btn:not(.primary)');
+  await p2.click('#tabSet'); await p2.click('#bkOpen');
   await p2.setInputFiles('#bkImport', '/tmp/bad.json');
   await p2.waitForFunction(() => document.getElementById('bkMsg').textContent.length > 0);
   check(`[${L}] neplatný soubor: srozumitelná chyba`, (await p2.textContent('#bkMsg')) === 'Soubor není záloha této aplikace.');
