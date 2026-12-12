@@ -6,7 +6,7 @@ const Schema = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const W = 276, H = 189;
   const COLS = 10, CW = 23, X0 = 34;          // přístrojů na listu, šířka sloupce, začátek sběrnice
-  const YB = 62, Y2 = 86, YE = 110, TY = 113;  // hlavní sběrnice, sběrnice za chráničem, konec vedení, začátek tabulky
+  const YB = 48, Y2 = 74, YE = 108, TY = 112;  // hlavní sběrnice, sběrnice za chráničem, konec vedení, začátek tabulky
   const FONT = 'Arial, Helvetica, sans-serif';
 
   function s(tag, attrs, ...kids) {
@@ -18,6 +18,7 @@ const Schema = (() => {
   const line = (x1, y1, x2, y2, w) => s('line', { x1, y1, x2, y2, 'stroke-width': w || 0.35 });
   const rect = (x, y, w, h, o) => s('rect', Object.assign({ x, y, width: w, height: h, fill: 'none', 'stroke-width': 0.35 }, o || {}));
   /* text; pokud je delší než max, stlačí se na šířku max */
+  const txtBase = (...a) => txt(...a);
   function txt(x, y, str, o) {
     o = o || {};
     const size = o.size || 2.2, t = String(str == null ? '' : str);
@@ -78,47 +79,43 @@ const Schema = (() => {
     return true;
   }
 
-  function table(g, x, y, w, title, rows, labW) {
-    const RH = 4.0;
-    g.append(rect(x, y, w, RH + 0.4, { fill: '#dfe3e8' }), txt(x + 1.5, y + 3.2, title, { size: 2.3, anchor: 'start', bold: true, max: w - 3 }));
-    rows.forEach(([l, v], i) => {
-      const yy = y + RH + 0.4 + i * RH;
-      g.append(rect(x, yy, labW, RH), rect(x + labW, yy, w - labW, RH),
-        txt(x + 1.5, yy + 3, l, { size: 2.1, anchor: 'start', max: labW - 2.5 }), txt(x + labW + 1.5, yy + 3, v, { size: 2.2, anchor: 'start', bold: true, max: w - labW - 3 }));
-    });
-    return y + RH + 0.4 + rows.length * RH;
+  /* kompaktní tabulka údajů: dvojice název / hodnota po třech vedle sebe */
+  function infoTable(g, x, y, w, title, items) {
+    const txt = (...a) => { const e = txtBase(...a); e.setAttribute('fill', '#000'); e.setAttribute('stroke', 'none'); return e; };
+    const RH = 4, per = 3, bw = w / per, labW = 22;
+    g.append(rect(x, y, w, RH + 0.4, { fill: '#dfe3e8' }), txt(x + 1.5, y + 3.1, title, { size: 2.3, anchor: 'start', bold: true }));
+    const total = Math.ceil(items.length / per) * per;
+    for (let i = 0; i < total; i++) {
+      const [l, v] = items[i] || ['', ''], xx = x + (i % per) * bw, yy = y + RH + 0.4 + Math.floor(i / per) * RH;
+      g.append(rect(xx, yy, labW, RH), rect(xx + labW, yy, bw - labW, RH),
+        txt(xx + 1.2, yy + 2.9, l, { size: 2, anchor: 'start', max: labW - 2 }), txt(xx + labW + 1.2, yy + 2.9, v, { size: 2.1, anchor: 'start', bold: true, max: bw - labW - 2.4 }));
+    }
   }
 
   function sheet(p, info) {
     const { board: bn, cols, part, parts, main } = p, b = bn.board || newBoard(), feed = feedInfo(bn), fd = feederOf(bn);
     const g = s('g', { fill: 'none', stroke: '#000', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     const svg = s('svg', { xmlns: NS, viewBox: `0 0 ${W} ${H}`, 'font-family': FONT, 'font-size': 2.2, class: 'sheetsvg' }, s('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff' }), g);
-    g.setAttribute('fill', 'none');
-    const text = e => { e.setAttribute('fill', '#000'); e.setAttribute('stroke', 'none'); return e; };
-    const T = (...a) => text(txt(...a));
+    const T = (...a) => { const e = txt(...a); e.setAttribute('fill', e.getAttribute('fill') || '#000'); e.setAttribute('stroke', 'none'); return e; };
     g.append(rect(2, 2, W - 4, H - 4, { 'stroke-width': 0.7 }));
 
-    /* údaje o rozvaděči, naměřené hodnoty, přívod */
-    const three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
-    const yA = table(g, 6, 6, 92, 'Údaje o rozvaděči', [
-      ['Výrobce', t(b, 'manufacturer')], ['Typ', t(b, 'type')], ['Výrobní číslo', t(b, 'serial')], ['Rok výroby', t(b, 'year')],
-      ['Jmenovité napětí Un [V]', t(b, 'un')], ['Jmenovitý proud In [A]', t(b, 'inom')], ['Jmenovitá frekvence [Hz]', t(b, 'fn')],
-      ['Počet fází', t(b, 'phases')], ['Krytí (IP)', t(b, 'ip')], ['PEN / 2. třída', t(b, 'prot')], ['Výrobní štítek', b.noPlate ? 'chybí' : 'je']], 42);
-    const mrows = [['Napětí L1 [V]', t(b, 'u1')]];
-    if (three) mrows.push(['Napětí L2 [V]', t(b, 'u2')], ['Napětí L3 [V]', t(b, 'u3')]);
-    mrows.push(['Impedance Z [Ω]', cls2 ? '–' : t(b, 'z')]);
-    table(g, 102, 6, 62, 'Naměřené hodnoty rozvaděče', mrows, 34);
-    const crow = [['Soustava sítě', t(b, 'sys')], ['Přívod (vedení)', feed.cable], ['Jištění přívodu', feed.prot]];
-    if (fd) crow.push(['Napájen z', feed.from]);
-    if (main) crow.push(['Hlavní chránič', splitName(main.name).id + ' · ' + kindInfo(main.device || {}).spec]);
+    /* údaje o rozvaděči (výrobní štítek se uvádí jen když chybí) */
+    const three = b.phases === '3fáz';
+    const items = [['Výrobce', t(b, 'manufacturer')], ['Typ', t(b, 'type')], ['Výrobní číslo', t(b, 'serial')],
+      ['Rok výroby', t(b, 'year')], ['Un [V]', t(b, 'un')], ['In [A]', t(b, 'inom')],
+      ['f [Hz]', t(b, 'fn')], ['Počet fází', t(b, 'phases')], ['Krytí (IP)', t(b, 'ip')],
+      ['PEN / 2. třída', t(b, 'prot')], ['Soustava', t(b, 'sys')]];
+    if (b.noPlate) items.push(['Štítek', 'chybí']);
+    items.push(['Přívod', feed.cable], ['Jištění přívodu', feed.prot]);
+    if (fd) items.push(['Napájen z', feed.from]);
+    if (main) items.push(['Hlavní chránič', splitName(main.name).id + ' · ' + kindInfo(main.device || {}).spec]);
     const note = first(bn.description);
-    if (note) crow.push(['Poznámka', note]);
-    table(g, 168, 6, 102, 'Přívod a napájení', crow, 30);
-    g.querySelectorAll('text').forEach(e => { e.setAttribute('fill', '#000'); e.setAttribute('stroke', 'none'); });
+    if (note) items.push(['Poznámka', note]);
+    infoTable(g, 6, 6, 264, 'Údaje o rozvaděči', items);
 
     /* přívod a sběrnice */
     const n = cols.length, xe = X0 + Math.max(n, 1) * CW, cxOf = i => X0 + i * CW + CW / 2;
-    g.append(line(12, 56, 12, YB, 0.6), s('path', { d: 'M10.2 58.6 L12 55.6 L13.8 58.6 Z', fill: '#000', 'stroke-width': 0.2 }), line(12, YB, X0, YB, 0.6));
+    g.append(line(12, YB - 6, 12, YB, 0.6), s('path', { d: `M10.2 ${YB - 3.4} L12 ${YB - 6.4} L13.8 ${YB - 3.4} Z`, fill: '#000', 'stroke-width': 0.2 }), line(12, YB, X0, YB, 0.6));
     const ty = main ? 3.2 : 0;
     if (main) {   // hlavní chránič na přívodu před sběrnicí (značka otočená do vodorovné polohy)
       const gm = s('g', { transform: `translate(23 ${YB}) rotate(-90)` });
@@ -144,112 +141,79 @@ const Schema = (() => {
       g.append(T(onSheet ? x1 + 2 : x1 - 1, Y2 - 1.4, onSheet ? 'za ' + splitName(e.rcd.name).id : '← za ' + splitName(e.rcd.name).id + ' (pokračování)', { size: 1.8, anchor: 'start' }));
     }
 
-    /* tabulka pod schématem */
-    const ROWS = [['Označení', 6], ['Přístroj', 8], ['Parametry', 8], ['Vedení', 8], ['Spotřebič', 10]];
+    /* tabulka pod schématem (označení přístroje je u značky) */
+    const ROWS = [['Přístroj', 7.5], ['Parametry', 7.5], ['Vedení', 7], ['Spotřebič', 8]];
     let ry = TY;
     ROWS.forEach(([lab, h]) => {
-      g.append(rect(6, ry, X0 - 6, h, { fill: '#dfe3e8' }), T(8, ry + h / 2 + 0.8, lab, { size: 2.2, anchor: 'start', bold: true }));
+      g.append(rect(6, ry, X0 - 6, h, { fill: '#dfe3e8' }), T(8, ry + h / 2 + 0.7, lab, { size: 2.1, anchor: 'start', bold: true }));
       for (let i = 0; i < n; i++) g.append(rect(X0 + i * CW, ry, CW, h));
       ry += h;
     });
     cols.forEach((c, i) => {
       const dn = c.dn, d = dn.device || newDevice(), cx = cxOf(i), nm = splitName(dn.name), ki = kindInfo(d), sub = fedBoardOf(dn);
-      const member = c.role === 'member', rcdHere = c.role === 'rcd' && !!c.rcd, ys = member ? 89 : 66, yTop = member ? Y2 : YB;
-      const yEnd = rcdHere ? Y2 : (sub ? 104 : YE);
+      const member = c.role === 'member', rcdHere = c.role === 'rcd' && !!c.rcd, ys = member ? Y2 + 3 : YB + 4, yTop = member ? Y2 : YB;
+      const yEnd = rcdHere ? Y2 : (sub ? YE - 6 : YE);
       g.append(circleDot(cx, yTop));
       const through = symbol(g, cx, d, ys, yTop, yEnd);
       if (rcdHere) g.append(circleDot(cx, Y2));
       g.append(T(cx + 1.4, yTop + 3.6, nm.id, { size: 2.6, bold: true, anchor: 'start', max: CW / 2 - 1.5 }));
       if (through && !rcdHere) {
-        if (sub) g.append(rect(cx - 9, 104, 18, 6, { fill: '#fff', 'stroke-width': 0.5 }), T(cx, 108.3, splitName(sub.name).id, { size: 2.6, bold: true, max: 16 }));
+        if (sub) g.append(rect(cx - 9, YE - 6, 18, 6, { fill: '#fff', 'stroke-width': 0.5 }), T(cx, YE - 1.7, splitName(sub.name).id, { size: 2.6, bold: true, max: 16 }));
         else g.append(line(cx - 2.2, YE, cx + 2.2, YE, 0.9));
       }
-      const cell = (lines, y0, h, size) => lines.forEach((ln, k) => g.append(T(cx, y0 + (h - (lines.length - 1) * (size * 1.25)) / 2 + 0.8 + k * size * 1.25, ln, { size, max: CW - 1.6 })));
+      const cell = (lines, y0, h) => lines.forEach((ln, k) => g.append(T(cx, y0 + (h - (lines.length - 1) * 2.4) / 2 + 0.7 + k * 2.4, ln, { size: 1.9, max: CW - 1.6 })));
       let y = TY;
-      g.append(T(cx, y + 4.2, nm.id, { size: 2.6, bold: true, max: CW - 2 })); y += 6;
-      cell([ki.kind, ...wrap(ki.spec, 2.1, CW - 1.6, 2)].slice(0, 3), y, 8, 2.1); y += 8;
-      cell(wrap(ki.par, 2.1, CW - 1.6, 3), y, 8, 2.1); y += 8;
+      cell([ki.kind, ...wrap(ki.spec, 1.9, CW - 1.6, 2)].slice(0, 3), y, 7.5); y += 7.5;
+      cell(wrap(ki.par, 1.9, CW - 1.6, 3), y, 7.5); y += 7.5;
       const cab = d.kind === 'spd' ? join([t(d, 'spdFuse') && 'pojistka ' + t(d, 'spdFuse'), t(d, 'spdCond') && 'Cu ' + t(d, 'spdCond') + ' mm²'], ', ') : t(d, 'cable');
-      cell(wrap(cab, 2.1, CW - 1.6, 3), y, 8, 2.1); y += 8;
+      cell(wrap(cab, 1.9, CW - 1.6, 3), y, 7); y += 7;
       const protd = rcdHere ? protectedBy(dn).map(x => splitName(x.name).id).join(', ') : '';
-      const loadTxt = sub ? 'podružný rozvaděč ' + splitName(sub.name).id + (p.pageOf && p.pageOf(sub.id) ? ' (list ' + p.pageOf(sub.id) + ')' : '') : (rcdHere ? (protd ? 'chrání ' + protd : '') : (nm.load || first(dn.description)));
-      cell(wrap(loadTxt, 2.1, CW - 1.6, 4), y, 10, 2.1);
+      const loadTxt = sub ? 'podružný rozvaděč ' + splitName(sub.name).id : (rcdHere ? (protd ? 'chrání ' + protd : '') : (nm.load || first(dn.description)));
+      cell(wrap(loadTxt, 1.9, CW - 1.6, 3), y, 8);
     });
 
     /* razítko */
-    const BY = 158, BH = 27;
-    g.append(rect(4, BY, W - 8, BH + 0.0, { 'stroke-width': 0.6 }));
-    const cuts = [4, 82, 152, 222, W - 4];
-    cuts.slice(1, -1).forEach(x => g.append(line(x, BY, x, BY + BH, 0.5)));
-    const cellLabel = (x, y, l, v, o) => { g.append(T(x + 1.5, y + 2.6, l, { size: 1.8, anchor: 'start', fill: '#555' }), T(x + 1.5, y + 6.4, v, Object.assign({ size: 2.7, anchor: 'start', max: 68 }, o || {}))); };
-    g.append(T(6, BY + 5.5, 'JEDNOPÓLOVÉ SCHÉMA ZAPOJENÍ', { size: 2.4, anchor: 'start', bold: true }));
-    g.append(T(6, BY + 12.5, bn.name, { size: 4.2, anchor: 'start', bold: true, max: 74 }));
-    if (parts > 1) g.append(T(6, BY + 17.5, 'část ' + (part + 1) + ' z ' + parts + (part ? ' (pokračování)' : ''), { size: 2.2, anchor: 'start' }));
-    g.append(T(6, BY + 23, join([info.building, 'Revizník ' + (typeof VERSION !== 'undefined' ? 'v' + VERSION : '')], ' · '), { size: 2, anchor: 'start', fill: '#555', max: 74 }));
-    cellLabel(82, BY, 'Zákazník', info.customer);
-    cellLabel(82, BY + 9, 'Adresa', info.address);
-    cellLabel(82, BY + 18, 'Zakázka č.', info.number);
-    cellLabel(152, BY, 'Datum', info.date);
-    cellLabel(152, BY + 9, 'Soustava', t(b, 'sys'));
-    cellLabel(152, BY + 18, 'Vypracoval', '');
-    cellLabel(222, BY, 'List', p.sheetNo + ' / ' + p.sheetCount, { size: 4, bold: true });
-    cellLabel(222, BY + 9, 'Formát', 'A4');
-    cellLabel(222, BY + 18, 'Měřítko', 'bez měřítka');
-    [BY + 9, BY + 18].forEach(y => { g.append(line(82, y, 272, y, 0.25)); });
-    g.querySelectorAll('text').forEach(e => { if (!e.getAttribute('fill')) e.setAttribute('fill', '#000'); e.setAttribute('stroke', 'none'); });
+    const BY = 166, BH = 18, X1 = 98, X2 = 190, X3 = 231;
+    g.append(rect(4, BY, W - 8, BH, { 'stroke-width': 0.6 }), line(X1, BY, X1, BY + BH, 0.5), line(X2, BY, X2, BY + BH, 0.5), line(X3, BY, X3, BY + BH - 9, 0.4), line(X1, BY + 9, W - 4, BY + 9, 0.3));
+    const cellLabel = (x, y, l, v, o) => g.append(T(x + 1.5, y + 2.7, l, { size: 1.6, anchor: 'start', fill: '#555' }), T(x + 1.5, y + 6.9, v, Object.assign({ size: 2.4, anchor: 'start', max: 85 }, o || {})));
+    g.append(T(6, BY + 4.5, 'JEDNOPÓLOVÉ SCHÉMA ZAPOJENÍ', { size: 2.1, anchor: 'start', bold: true }));
+    g.append(T(6, BY + 11.4, bn.name, { size: 3.8, anchor: 'start', bold: true, max: 90 }));
+    g.append(T(6, BY + 16, join([info.building, 'Revizník ' + (typeof VERSION !== 'undefined' ? 'v' + VERSION : '')], ' · '), { size: 1.7, anchor: 'start', fill: '#555', max: 90 }));
+    cellLabel(X1, BY, 'Zákazník', info.customer);
+    cellLabel(X1, BY + 9, 'Adresa', info.address);
+    cellLabel(X2, BY, 'Zakázka č.', info.number, { max: 38 });
+    cellLabel(X3, BY, 'Datum', info.date, { max: 38 });
+    cellLabel(X2, BY + 9, 'Formát', 'A4', { max: 38 });
+    cellLabel(X3, BY + 9, 'List', p.sheetNo + ' / ' + p.sheetCount, { max: 38 });
+    g.append(line(X3, BY + 9, X3, BY + BH, 0.4));
     return svg;
   }
   const circleDot = (cx, cy) => s('circle', { cx, cy, r: 0.8, fill: '#000', 'stroke-width': 0.2 });
 
-  /* rozvaděč a jeho podružné rozvaděče (pod přístroji) do pořadí listů */
-  function boardsFrom(root, cm, out) {
-    out.push(root);
-    for (const k of cm.get(root.id) || []) {
-      if (k.type === 'board') boardsFrom(k, cm, out);
-      else if (k.type === 'circuit') for (const sub of cm.get(k.id) || []) if (sub.type === 'board') boardsFrom(sub, cm, out);
-    }
-    return out;
-  }
-  function collect(rootNode, cm) {
-    const out = [];
-    if (rootNode.type === 'board') return boardsFrom(rootNode, cm, out);
-    for (const k of cm.get(rootNode.id) || []) if (k.type === 'board') boardsFrom(k, cm, out);
-    return out;
-  }
-
-  /* sestaví dokument: boards = pole uzlů typu board v pořadí listů */
-  function build(boards, job, building) {
+  /* sestaví dokument jednoho rozvaděče (více listů jen tehdy, když se přístroje nevejdou na jeden) */
+  function build(bn, job) {
     const cm = childMap(), plan = [];
-    for (const bn of boards) {
-      const main = mainRcdIn(bn.id), devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit' && k !== main);
-      /* pořadí sloupců: chránič a za ním jističe, které chrání (skupina se nedělí mezi listy, dokud se vejde) */
-      const protd = new Set(devs.filter(x => protectorOf(x)).map(x => x.id)), groups = [];
-      for (const dn of devs) {
-        if (protd.has(dn.id)) continue;
-        const isR = dn.device && dn.device.kind === 'rcd', mem = isR ? devs.filter(x => protectorOf(x) === dn) : [];
-        groups.push([{ dn, role: isR ? 'rcd' : 'single', rcd: isR && mem.length ? dn : null }, ...mem.map(m => ({ dn: m, role: 'member', rcd: dn }))]);
-      }
-      const sheets = []; let cur = [];
-      for (const gr of groups) {
-        if (cur.length && cur.length + gr.length > COLS) { sheets.push(cur); cur = []; }
-        for (const it of gr) { if (cur.length >= COLS) { sheets.push(cur); cur = []; } cur.push(it); }
-      }
-      if (cur.length || !sheets.length) sheets.push(cur);
-      sheets.forEach((cols, i) => plan.push({ board: bn, cols, part: i, parts: sheets.length, main }));
+    const main = mainRcdIn(bn.id), devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit' && k !== main);
+    /* pořadí sloupců: chránič a za ním jističe, které chrání (skupina se nedělí mezi listy, dokud se vejde) */
+    const protd = new Set(devs.filter(x => protectorOf(x)).map(x => x.id)), groups = [];
+    for (const dn of devs) {
+      if (protd.has(dn.id)) continue;
+      const isR = dn.device && dn.device.kind === 'rcd', mem = isR ? devs.filter(x => protectorOf(x) === dn) : [];
+      groups.push([{ dn, role: isR ? 'rcd' : 'single', rcd: isR && mem.length ? dn : null }, ...mem.map(m => ({ dn: m, role: 'member', rcd: dn }))]);
     }
-    const firstSheet = new Map();
-    plan.forEach((p, i) => { if (!firstSheet.has(p.board.id)) firstSheet.set(p.board.id, i + 1); p.sheetNo = i + 1; p.sheetCount = plan.length; p.pageOf = id => firstSheet.get(id); });
-    const date = new Date().toLocaleDateString('cs-CZ');
+    const sheets = []; let cur = [];
+    for (const gr of groups) {
+      if (cur.length && cur.length + gr.length > COLS) { sheets.push(cur); cur = []; }
+      for (const it of gr) { if (cur.length >= COLS) { sheets.push(cur); cur = []; } cur.push(it); }
+    }
+    if (cur.length || !sheets.length) sheets.push(cur);
+    sheets.forEach((cols, i) => plan.push({ board: bn, cols, part: i, parts: sheets.length, main, sheetNo: i + 1, sheetCount: sheets.length }));
+    let root = bn; while (root.parentId && nodes.has(root.parentId)) root = nodes.get(root.parentId);
+    const info = { customer: job ? job.customer : '', address: job ? job.address : '', number: job ? job.number : '', date: new Date().toLocaleDateString('cs-CZ'), building: root.type === 'building' ? root.name : '' };
     const doc = document.createElement('div');
     doc.className = 'schemadoc';
-    for (const p of plan) {
-      let root = p.board; while (root.parentId && nodes.has(root.parentId)) root = nodes.get(root.parentId);
-      const info = { customer: job ? job.customer : '', address: job ? job.address : '', number: job ? job.number : '', date, building: root.type === 'building' ? root.name : (building || '') };
-      const wrap = document.createElement('div'); wrap.className = 'sheet';
-      wrap.append(sheet(p, info));
-      doc.append(wrap);
-    }
+    for (const p of plan) { const w = document.createElement('div'); w.className = 'sheet'; w.append(sheet(p, info)); doc.append(w); }
     return { el: doc, sheets: plan.length };
   }
-  return { build, collect };
+  return { build };
 })();

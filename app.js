@@ -73,7 +73,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 40;
+const VERSION = 41;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1117,7 +1117,6 @@ function renderJobs() {
           act ? el('span', { class: 'jcheck', title: 'Vybraná zakázka' }, icon('check')) : null),
         el('div', { class: 'jbtns' },
           j.elektro ? el('button', { type: 'button', class: 'btn small', onclick: () => { setActiveJob(j.id); nav('#/protokol'); } }, 'Protokol') : null,
-          j.elektro ? el('button', { type: 'button', class: 'btn small', onclick: () => { setActiveJob(j.id); nav('#/schema'); } }, 'Schéma') : null,
           el('button', { type: 'button', class: 'btn small', onclick: () => openJob(j.id) }, 'Upravit'))));
     }
     wrap.append(ul);
@@ -1553,7 +1552,7 @@ function boardHasData(b) { return !!b && Object.keys(newBoard()).some(k => b[k] 
 /* údaje o rozvaděči a jeho naměřené hodnoty (napětí L2, L3 jen u 3fáz, impedance jen když není 2. třída) */
 function protBoardInfo(b, feedTxt, feed) {
   const t = k => String(b[k] || '').trim(), three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
-  const data = [...(feedTxt ? [['Napájen z', feedTxt]] : []), ['Soustava', t('sys')], ['Přívod', feed ? feed.cable : t('feed')], ['Jištění přívodu', feed ? feed.prot : t('feedProt')], ['Štítek', b.noPlate ? 'chybí' : 'je'], ['Výrobce', t('manufacturer')], ['Typ', t('type')], ['Výrobní číslo', t('serial')], ['Rok výroby', t('year')], ['Un [V]', t('un')], ['In [A]', t('inom')],
+  const data = [...(feedTxt ? [['Napájen z', feedTxt]] : []), ['Soustava', t('sys')], ['Přívod', feed ? feed.cable : t('feed')], ['Jištění přívodu', feed ? feed.prot : t('feedProt')], ...(b.noPlate ? [['Štítek', 'chybí']] : []), ['Výrobce', t('manufacturer')], ['Typ', t('type')], ['Výrobní číslo', t('serial')], ['Rok výroby', t('year')], ['Un [V]', t('un')], ['In [A]', t('inom')],
     ['f [Hz]', t('fn')], ['Fáze', t('phases')], ['IP', t('ip')], ['PEN / 2. třída', t('prot')]];
   const meas = [['U L1 [V]', t('u1')]];
   if (three) meas.push(['U L2 [V]', t('u2')], ['U L3 [V]', t('u3')]);
@@ -1604,12 +1603,9 @@ function renderSchema(id) {
   const g = gate('elektro');
   if (g) { v.append(g); return; }
   const cm = childMap();
-  let boards = [];
   const nd = id && nodes.get(id);
-  if (nd && (nd.type === 'board' || nd.type === 'building')) boards = Schema.collect(nd, cm);
-  else for (const b of jobRoots(cm)) boards = boards.concat(Schema.collect(b, cm));
-  if (!boards.length) { v.append(el('p', { class: 'pempty' }, 'Zatím není co vykreslit. Přidej rozvaděče a přístroje v kartě Elektroinstalace.')); return; }
-  const doc = Schema.build(boards, jobOf(), nd && nd.type === 'building' ? nd.name : '');
+  if (!nd || nd.type !== 'board') { v.append(el('p', { class: 'pempty' }, 'Schéma se vytváří pro jeden rozvaděč: otevři rozvaděč v kartě Elektroinstalace a klepni na „Jednopólové schéma“.')); return; }
+  const doc = Schema.build(nd, jobOf());
   v.append(el('p', { class: 'hint noprint', style: 'margin:0 0 10px' }, 'Počet listů: ' + doc.sheets + '. Tisk na A4 na šířku (Tisk / PDF). Údaje se berou z karty Elektroinstalace, kabel a jištění přívodu podružného rozvaděče z napájejícího přístroje.'), doc.el);
 }
 

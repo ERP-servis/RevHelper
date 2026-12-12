@@ -426,9 +426,9 @@ async function suite(browser, cfg) {
   await page.click('#demoBtn');
   await page.waitForSelector('#protView table');
   check(`[${L}] protokol ukázkové zakázky: 14 přístrojů ve třech rozvaděčích, 14 sloupců, bez údajů o zákazníkovi`, await page.locator('#protView .ptable > table tbody tr').count() === 14 && await page.locator('#protView .ptable > table tbody tr').first().locator('td').count() === 14 && !/Ukázkový zákazník/.test(await page.textContent('.protdoc')));
-  await page.evaluate(() => { location.hash = '#/schema'; });
+  await page.evaluate(() => { const b = [...nodes.values()].find(n => n.name.startsWith('RB1')); location.hash = '#/schema/' + b.id; });
   await page.waitForSelector('#schemaView .sheet svg');
-  check(`[${L}] schéma ukázkové zakázky: 3 listy`, await page.locator('#schemaView .sheet').count() === 3);
+  check(`[${L}] schéma rozvaděče RB1: 1 list`, await page.locator('#schemaView .sheet').count() === 1);
   check(`[${L}] bez chyb v konzoli`, page.errors.length === 0, page.errors);
   await ctx.close();
 }
