@@ -306,3 +306,9 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .lpanel .lcount { margin-left: auto; font-size: 12px; color: var(--muted); }
 .lpanel > :not(summary) { margin-left: 14px; margin-right: 14px; }
 .lpanel > :last-child { margin-bottom: 14px; }
+
+/* údaje o rozvaděči v protokolu */
+.protdoc .pboard { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; align-items: flex-start; }
+.protdoc .pboard table { width: auto; }
+.protdoc .pboard .pbdata { flex: 1 1 520px; }
+.protdoc .ptable > table + table, .protdoc .ptable .pboard + table { margin-top: 0; }

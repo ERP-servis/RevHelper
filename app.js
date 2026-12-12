@@ -73,7 +73,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 34;
+const VERSION = 35;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -141,6 +141,9 @@ function putNode(n) {
   tx.objectStore('nodes').put(n);
   return txDone(tx);
 }
+const newBoard = () => ({ manufacturer: '', type: '', serial: '', year: '', un: '', inom: '', fn: '', phases: '', ip: '', prot: '', u1: '', u2: '', u3: '', z: '' });
+const BOARD_PHASES = ['1fáz', '3fáz'], BOARD_PROT = ['PEN', '2. třída'];
+const BOARD_VOLT_HINT = '207–253 V (230 V ±10 %)';
 const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '' });
 function normalizeNode(x) {
   const n = {
@@ -150,6 +153,7 @@ function normalizeNode(x) {
   };
   if (typeof x.order === 'number' && isFinite(x.order)) n.order = x.order;
   if (x.type === 'circuit') { n.device = Object.assign(newDevice(), x.device || {}); if (!DEVICE_KINDS.some(k => k[0] === n.device.kind)) n.device.kind = 'mcb'; }
+  if (x.type === 'board') n.board = Object.assign(newBoard(), x.board || {});
   if (x.type === 'building' && x.jobId) n.jobId = String(x.jobId);
   return n;
 }
@@ -246,6 +250,11 @@ const LIST_DEFS = {
   spdFuses: { title: 'Předřazené jištění SPD', sort: 'none', hint: 'Nabídka u pole Předřazená pojistka přepěťové ochrany. Pořadí podle zadání.', def: ['gG 16 A', 'gG 25 A', 'gG 32 A', 'gG 40 A', 'gG 50 A', 'gG 63 A'] },
   fuseTypes: { title: 'Typy pojistek', sort: 'none', hint: 'Nabídka u pole Typ pojistky. Pořadí podle zadání.', def: ['gG', 'gL', 'aM', 'gR', 'aR', 'gS'] },
   fuseSizes: { title: 'Velikosti pojistek', sort: 'none', hint: 'Nabídka u pole Velikost pojistky. Pořadí podle zadání.', def: ['D01', 'D02', 'D03', 'NH000', 'NH00', 'NH1', 'NH2', 'NH3'] },
+  boardMakers: { title: 'Výrobci rozvaděčů', sort: 'alpha', hint: 'Nabídka u pole Výrobce v rozvaděči. Řazeno abecedně.', def: ['ABB', 'Eaton', 'Hager', 'Legrand', 'OEZ', 'Rittal', 'Schneider Electric', 'Siemens'] },
+  boardUn: { title: 'Jmenovité napětí rozvaděče [V]', sort: 'none', hint: 'Nabídka u pole Jmenovité napětí. Pořadí podle zadání.', def: ['230', '400', '230/400'] },
+  boardIn: { title: 'Jmenovitý proud rozvaděče [A]', sort: 'num', hint: 'Nabídka u pole Jmenovitý proud rozvaděče. Řazeno číselně.', def: ['16', '25', '32', '40', '50', '63', '80', '100', '125', '160', '200', '250'] },
+  boardFn: { title: 'Jmenovitá frekvence [Hz]', sort: 'none', hint: 'Nabídka u pole Jmenovitá frekvence. Pořadí podle zadání.', def: ['50', '60'] },
+  boardIp: { title: 'Krytí rozvaděče (IP)', sort: 'none', hint: 'Nabídka u pole IP. Pořadí podle zadání.', def: ['IP20', 'IP30', 'IP40', 'IP43', 'IP44', 'IP54', 'IP55', 'IP65', 'IP66'] },
   cables: { title: 'Kabely a vodiče', sort: 'none', hint: 'Nabídka u pole Kabel. J = se žlutozeleným ochranným vodičem, O = bez něj (např. hnědá, černá, šedá na schodišťový vypínač), Lo = ploché uspořádání žil. Pořadí podle zadání.', def: [
     'CYKY-J 3×1,5', 'CYKY-J 3×2,5', 'CYKY-J 3×4', 'CYKY-J 3×6', 'CYKY-J 3×10',
     'CYKY-J 4×1,5', 'CYKY-J 4×2,5', 'CYKY-J 5×1,5', 'CYKY-J 5×2,5', 'CYKY-J 5×4', 'CYKY-J 5×6', 'CYKY-J 5×10', 'CYKY-J 5×16',
@@ -788,6 +797,50 @@ function renderDetail() {
       };
       sec.append(el('form', { class: 'quickadd', onsubmit: addDevice }, kindPick, inp, el('button', { type: 'submit', class: 'btn' }, '+ Přístroj')));
     }
+    if (isBoard) {
+      // údaje o rozvaděči a jeho naměřené hodnoty (napětí podle počtu fází, impedance jen u rozvaděče, který není 2. třídy)
+      const b = n.board || (n.board = newBoard());
+      const bin = (key, label, extra) => {
+        const i = el('input', Object.assign({ type: 'text', 'aria-label': label, value: b[key] || '', autocomplete: 'off' }, extra || {}));
+        i.addEventListener('input', () => { b[key] = i.value; touch(n.id); });
+        return i;
+      };
+      const bsel = (key, label, opts, after) => {
+        const s = el('select', { 'aria-label': label });
+        const all = ['', ...opts];
+        if (b[key] && !all.includes(b[key])) all.push(b[key]);
+        all.forEach(v => s.append(el('option', { value: v }, v || '—')));
+        s.value = b[key] || '';
+        s.addEventListener('change', () => { b[key] = s.value; touch(n.id); if (after) after(); });
+        return s;
+      };
+      const measBox = el('div', { class: 'panel' });
+      const fillMeas = () => {
+        measBox.textContent = '';
+        const three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
+        const volt = (k, lab) => field('Napětí ' + lab + ' [V]', bin(k, 'Napětí ' + lab, { inputmode: 'decimal' }));
+        const cells = [volt('u1', 'L1')];
+        if (three) cells.push(volt('u2', 'L2'), volt('u3', 'L3'));
+        if (!cls2) cells.push(field('Impedance Z [Ω]', bin('z', 'Impedance v rozvaděči', { inputmode: 'decimal' })));
+        measBox.append(el('h3', null, 'Naměřené hodnoty rozvaděče'),
+          el('p', { class: 'hint', style: 'margin:6px 0 10px' }, 'Napětí fáze proti N: ' + BOARD_VOLT_HINT + (three ? '' : ' (jednofázový rozvaděč: jen L1)') + (cls2 ? '. U rozvaděče 2. třídy se impedance neměří.' : '.')),
+          el('div', { class: 'grid2' }, cells));
+      };
+      box.append(
+        el('div', { class: 'panel' }, el('h3', null, 'Rozvaděč'), el('div', { class: 'grid2', style: 'margin-top:10px' },
+          field('Výrobce', combo(bin('manufacturer', 'Výrobce rozvaděče'), 'boardMakers'), 'full'),
+          field('Typ', bin('type', 'Typ rozvaděče')),
+          field('Výrobní číslo', bin('serial', 'Výrobní číslo')),
+          field('Rok výroby', bin('year', 'Rok výroby', { inputmode: 'numeric', maxlength: '4' })),
+          field('Jmenovité napětí [V]', bsel('un', 'Jmenovité napětí', getLists().boardUn)),
+          field('Jmenovitý proud [A]', combo(bin('inom', 'Jmenovitý proud rozvaděče', { inputmode: 'decimal' }), 'boardIn')),
+          field('Jmenovitá frekvence [Hz]', bsel('fn', 'Jmenovitá frekvence', getLists().boardFn)),
+          field('Počet fází', bsel('phases', 'Počet fází', BOARD_PHASES, fillMeas)),
+          field('Krytí (IP)', bsel('ip', 'Krytí IP', getLists().boardIp)),
+          field('PEN / 2. třída', bsel('prot', 'PEN nebo 2. třída', BOARD_PROT, fillMeas)))),
+        measBox);
+      fillMeas();
+    }
     sec.append(content);
     box.append(sec);
   }
@@ -826,6 +879,7 @@ async function createNode(parentId, type, name, kind) {
   const now = Date.now();
   const n = { id: uuid(), parentId, type, name, description: '', createdAt: now, updatedAt: now };
   if (type === 'circuit') { n.device = newDevice(); if (kind) n.device.kind = kind; }
+  if (type === 'board') n.board = newBoard();
   if (type === 'building') n.jobId = activeJob;
   nodes.set(n.id, n);
   try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return null; }
@@ -1348,7 +1402,19 @@ function deviceParams(d) {
   else p = [t('manufacturer'), chA, t('poles'), u('icn', 'kA', 'Icn'), t('cable')];
   return p.filter(Boolean).join(', ');
 }
-function protTable(title, devs) {
+function boardHasData(b) { return !!b && Object.keys(newBoard()).some(k => String(b[k] || '').trim()); }
+/* údaje o rozvaděči a jeho naměřené hodnoty (napětí L2, L3 jen u 3fáz, impedance jen když není 2. třída) */
+function protBoardInfo(b) {
+  const t = k => String(b[k] || '').trim(), three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
+  const data = [['Výrobce', t('manufacturer')], ['Typ', t('type')], ['Výrobní číslo', t('serial')], ['Rok výroby', t('year')], ['Un [V]', t('un')], ['In [A]', t('inom')],
+    ['f [Hz]', t('fn')], ['Fáze', t('phases')], ['IP', t('ip')], ['PEN / 2. třída', t('prot')]];
+  const meas = [['U L1 [V]', t('u1')]];
+  if (three) meas.push(['U L2 [V]', t('u2')], ['U L3 [V]', t('u3')]);
+  meas.push(['Z [Ω]', cls2 ? '–' : t('z')]);
+  const tbl = (cols, cls) => el('table', { class: cls }, el('thead', null, el('tr', null, cols.map(([l]) => el('th', { class: 'col' }, l)))), el('tbody', null, el('tr', null, cols.map(([, v]) => el('td', { class: 'val' }, v)))));
+  return el('div', { class: 'pboard' }, tbl(data, 'pbdata'), tbl(meas, 'pbmeas'));
+}
+function protTable(title, devs, board) {
   const head1 = el('tr', null, el('th', { rowspan: '2' }, 'Označení'), el('th', { rowspan: '2' }, 'Druh'), el('th', { rowspan: '2', class: 'pparams' }, 'Parametry'),
     PROT_GROUPS.map(([g, cols]) => el('th', { colspan: String(cols.length), class: 'grp' }, g)));
   const head2 = el('tr', null, PROT_GROUPS.map(([, cols]) => cols.map(([, label]) => el('th', { class: 'col' }, label))));
@@ -1359,7 +1425,8 @@ function protTable(title, devs) {
         ? el('td', { class: 'val' }, String(d[k] || '').trim())
         : el('td', { class: 'val na' }, '–')))));
   });
-  return el('section', { class: 'ptable' }, el('h3', null, title), el('table', null, el('thead', null, head1, head2), el('tbody', null, rows)));
+  return el('section', { class: 'ptable' }, el('h3', null, title), board ? protBoardInfo(board) : null,
+    devs.length ? el('table', null, el('thead', null, head1, head2), el('tbody', null, rows)) : null);
 }
 function renderProtocol() {
   const v = $('#protView');
@@ -1371,7 +1438,7 @@ function renderProtocol() {
   let tables = 0;
   const walk = (node, path) => {
     const kids = cm.get(node.id) || [], devs = kids.filter(k => k.type === 'circuit'), here = path.concat(node.name);
-    if (node.type !== 'building' && devs.length) { doc.append(protTable(here.join(' › '), devs)); tables++; }
+    if (node.type !== 'building' && (devs.length || boardHasData(node.board))) { doc.append(protTable(here.join(' › '), devs, boardHasData(node.board) ? node.board : null)); tables++; }
     for (const k of kids) if (k.type === 'board') walk(k, here);
   };
   for (const b of jobRoots(cm)) walk(b, []);
@@ -1387,7 +1454,7 @@ async function createDemo() {
     const list = [];
     const mk = (parentId, type, name, extra) => { const n = Object.assign({ id: uuid(), parentId, type, name, description: '', createdAt: now + list.length, updatedAt: now }, extra || {}); list.push(n); return n; };
     const b = mk(null, 'building', 'Administrativní budova', { jobId: 'demo' });
-    const r = mk(b.id, 'board', 'RB1 – hlavní rozvaděč');
+    const r = mk(b.id, 'board', 'RB1 – hlavní rozvaděč', { board: Object.assign(newBoard(), { manufacturer: 'Rittal', type: 'AE 1380', serial: 'RB-2026-001', year: '2021', un: '230/400', inom: '63', fn: '50', phases: '3fáz', ip: 'IP54', prot: 'PEN', u1: '231', u2: '229', u3: '233', z: '0,31' }) });
     const dev = (name, o) => mk(r.id, 'circuit', name, { device: Object.assign(newDevice(), o) });
     dev('F1 – Zásuvky kancelář', { kind: 'mcb', manufacturer: 'ABB', characteristic: 'B', rated: '16', poles: '1P', icn: '6', cable: 'CYKY 3×2,5', utest: '500', riso: '>200', rpe: '0,32', zs: '0,85' });
     dev('FI1 – Chránič zásuvek', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '40', rcdIn: '30', poles: '2P', rcdVer: 'Nezpožděný', iDelta: '22', tTrip: '18', t5: '9', noTrip: 'OK', ub: '4,8', testBtn: 'OK' });
