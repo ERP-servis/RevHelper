@@ -1,5 +1,5 @@
 'use strict';
-/* RevHelper – karta Kreslení. Globální objekt Draw.
+/* Revizník – karta Kreslení. Globální objekt Draw.
    Používá globály z app.js (el, icon, db, txDone) až za běhu. */
 const Draw = (() => {
   const COLORS = { brown: '#b0702d', blue: '#2f7fff', green: '#2fa84f', red: '#e5322d' };

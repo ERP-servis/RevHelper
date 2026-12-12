@@ -1,5 +1,5 @@
 'use strict';
-/* RevHelper – logika aplikace: databáze, strom, detail, nastavení, záloha, navigace. */
+/* Revizník – logika aplikace: databáze, strom, detail, nastavení, záloha, navigace. */
 
 /* ---------- ikony ---------- */
 const S = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
@@ -73,7 +73,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 33;
+const VERSION = 34;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1132,7 +1132,7 @@ function renderSettings() {
       el('button', { type: 'button', class: 'btn', id: 'demoBtn', onclick: createDemo }, 'Vložit ukázkovou zakázku')),
     el('p', { class: 'hint', style: 'margin:4px 2px 12px' }, 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u přístrojů.'));
   for (const key in LIST_DEFS) v.append(listPanel(key));
-  v.append(el('p', { class: 'foot' }, 'RevHelper · verze ' + VERSION + ' (' + BUILD_DATE + ')'));
+  v.append(el('p', { class: 'foot' }, 'Revizník · verze ' + VERSION + ' (' + BUILD_DATE + ')'));
 }
 function listPanel(key) {
   const def = LIST_DEFS[key];

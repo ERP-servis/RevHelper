@@ -1,4 +1,4 @@
-ZADÁNÍ: PWA „RevHelper“ pro revizní techniky elektroinstalací
+ZADÁNÍ: PWA „Revizník“ pro revizní techniky elektroinstalací
  
 Jsi zkušený front-end vývojář. Vytvoř kompletní, funkční a otestovanou **PWA (progresivní webovou aplikaci)** přesně podle níže uvedené specifikace. Aplikace poběží na iPhonu (Safari → Přidat na plochu), iPadu i na počítači s Windows (Edge/Chrome). **Celé rozhraní je česky.**
  
@@ -42,7 +42,7 @@ Ikony PNG vygeneruj skriptem (Python/Pillow): čtverec barvy `#0a84ff`, uprostř
 - `<html lang="cs">`, viewport `width=device-width, initial-scale=1, viewport-fit=cover`.
 - **Inline skript v `<head>` před CSS**, který z `localStorage['theme']` (`'light'`/`'dark'`) nastaví `data-theme` na `<html>` (aby při startu neblikal špatný vzhled).
 - `<link rel="manifest" href="manifest.webmanifest">`, `apple-touch-icon`, `icon-192.png`.
-- Meta: `apple-mobile-web-app-capable=yes`, `mobile-web-app-capable=yes`, `apple-mobile-web-app-title=RevHelper`, `apple-mobile-web-app-status-bar-style=default`, `<meta id="metaTheme" name="theme-color">` (aplikace ho za běhu mění: `#1c1c1e` v tmavém, `#ffffff` ve světlém režimu).
+- Meta: `apple-mobile-web-app-capable=yes`, `mobile-web-app-capable=yes`, `apple-mobile-web-app-title=Revizník`, `apple-mobile-web-app-status-bar-style=default`, `<meta id="metaTheme" name="theme-color">` (aplikace ho za běhu mění: `#1c1c1e` v tmavém, `#ffffff` ve světlém režimu).
 - `<div id="app"></div>` (vše ostatní vykreslí JS).
 - Dialogy (`<dialog>`):
   1. `#dlgAdd` – formulář „Nová položka“: `<select id="addType">`, `<input id="addName" required>` (placeholder „např. RB1, Obvod 12 – zásuvky“), tlačítka „Zrušit“ (`#addCancel`) a „Přidat“ (submit).
@@ -91,7 +91,7 @@ ID generuj `crypto.randomUUID()` (s náhradou, pokud chybí).
  
    Aktivní karta: ikona v barvě akcentu + 3px proužek nad ikonou a `aria-current="page"`.
  
-Nadpis horní lišty: „RevHelper“ / „Kreslení“ / „Nastavení“. Tlačítka v horní liště jsou **jen na kartě Revize**: „Záloha“ a „+ Budova“ (primární). Na ostatních kartách žádná.
+Nadpis horní lišty: „Revizník“ / „Kreslení“ / „Nastavení“. Tlačítka v horní liště jsou **jen na kartě Revize**: „Záloha“ a „+ Budova“ (primární). Na ostatních kartách žádná.
  
 ### 6.2 Hash routing
 `#/` (strom bez výběru), `#/n/<id>` (vybraná položka, `encodeURIComponent`), `#/kresleni`, `#/nastaveni`. Listener `hashchange` volá `route()`.
@@ -253,7 +253,7 @@ Objekt `Draw` s metodami `build(container)`, `show()`, `load(record)`, `data()`,
    - Po úpravě se seznam přeřadí (dle sloupce řazení) a překreslí, pokud se změnilo pořadí.
    - „Výchozí“ (s `confirm`) obnoví výchozí hodnoty.
    - Seznamy žijí v `localStorage['lists']`; změny se hned projeví v nabídkách v detailu obvodu.
-4. Patička: „RevHelper · verze 5 (datum sestavení)“.
+4. Patička: „Revizník · verze 5 (datum sestavení)“.
  
 ## 12. Záloha a přenos mezi zařízeními
  
@@ -281,7 +281,7 @@ Dialog z tlačítka „Záloha“ (karta Revize). Úvodní text: `Položek: N, f
  
 ## 13. PWA a offline
  
-- `manifest.webmanifest`: `name` „RevHelper“, `short_name` „RevHelper“, `lang: cs`, `start_url: "./"`, `scope: "./"`, `display: standalone`, `orientation: any`, `theme_color: #0a84ff`, `background_color: #f2f2f7`, ikony 192 a 512 (`image/png`).
+- `manifest.webmanifest`: `name` „Revizník“, `short_name` „Revizník“, `lang: cs`, `start_url: "./"`, `scope: "./"`, `display: standalone`, `orientation: any`, `theme_color: #0a84ff`, `background_color: #f2f2f7`, ikony 192 a 512 (`image/png`).
 - `sw.js`: **cache first je zakázané. Použij „síť má přednost, při výpadku cache“** (`fetch` → uloží kopii do cache → při chybě `caches.match`, jako poslední záchrana `index.html`). Při `install` předcachuj všech 9 souborů aplikace a zavolej `skipWaiting()`; při `activate` smaž staré cache a zavolej `clients.claim()`. Jméno cache nese verzi (`reviznik-v4`); **při každé změně souborů ji zvyš**. Zpracovávej jen `GET`.
 - Registrace service workeru až po inicializaci; chyby registrace ignoruj.
 - Aplikace funguje i bez signálu po prvním načtení.
