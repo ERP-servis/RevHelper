@@ -77,7 +77,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 29;
+const VERSION = 30;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -240,10 +240,11 @@ const LIST_DEFS = {
   characteristics: { title: 'Charakteristiky jističů', sort: 'none', hint: 'Nabídka u jističe. Pořadí podle zadání.', def: ['B', 'C', 'D'] },
   rated: { title: 'Jmenovité proudy [A]', sort: 'num', hint: 'Nabídka u pole Jmenovitý proud. Řazeno číselně.', def: ['6', '10', '13', '16', '20', '25', '32', '40', '50', '63'] },
   rcdTypes: { title: 'Typy chrániče', sort: 'none', hint: 'Nabídka u jističe-chrániče. Pořadí podle zadání.', def: ['AC', 'A', 'F', 'B'] },
-  cables: { title: 'Kabely a vodiče', sort: 'none', hint: 'Nabídka u pole Kabel. J = se žlutozeleným ochranným vodičem, O = bez něj. Pořadí podle zadání.', def: [
+  cables: { title: 'Kabely a vodiče', sort: 'none', hint: 'Nabídka u pole Kabel. J = se žlutozeleným ochranným vodičem, O = bez něj (např. hnědá, černá, šedá na schodišťový vypínač), Lo = ploché uspořádání žil. Pořadí podle zadání.', def: [
     'CYKY-J 3×1,5', 'CYKY-J 3×2,5', 'CYKY-J 3×4', 'CYKY-J 3×6', 'CYKY-J 3×10',
     'CYKY-J 4×1,5', 'CYKY-J 4×2,5', 'CYKY-J 5×1,5', 'CYKY-J 5×2,5', 'CYKY-J 5×4', 'CYKY-J 5×6', 'CYKY-J 5×10', 'CYKY-J 5×16',
     'CYKY-O 2×1,5', 'CYKY-O 2×2,5', 'CYKY-O 3×1,5', 'CYKY-O 3×2,5', 'CYKY-O 4×1,5', 'CYKY-O 4×10', 'CYKY-O 4×16',
+    'CYKYLo-J 3×1,5', 'CYKYLo-J 3×2,5', 'CYKYLo-J 3×4', 'CYKYLo-O 2×1,5', 'CYKYLo-O 2×2,5', 'CYKYLo-O 3×1,5', 'CYKYLo-O 3×2,5',
     'CYSY-J 3×1,5', 'CYSY-J 3×2,5', 'CYSY-J 5×1,5', 'CYSY-J 5×2,5',
     'CYSY-O 2×1,5', 'CYSY-O 2×2,5', 'CYSY-O 3×1,5', 'CYSY-O 3×2,5',
     'CY 1,5', 'CY 2,5', 'CY 4', 'CY 6', 'CY 10', 'CY 16', 'AYKY-J 4×16', 'AYKY-J 4×25', 'AYKY-J 4×35'] }
