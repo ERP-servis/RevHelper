@@ -78,7 +78,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 26;
+const VERSION = 27;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -286,7 +286,7 @@ function limitHint(key, d) {
       const Ia = tripCurrent(d);
       if (!Ia) return 'Max. Zs se dopočítá z charakteristiky (B, C, D) a jmenovitého proudu.';
       const z = 230 / Ia;
-      return 'max. ' + fmtN(z, 2) + ' Ω (230 V / ' + fmtN(Ia, 0) + ' A); naměřená za studena orientačně ≤ ' + fmtN(z * 2 / 3, 2) + ' Ω';
+      return 'max. ' + fmtN(z * 2 / 3, 2) + ' Ω (2/3 × 230 V / ' + fmtN(Ia, 0) + ' A, s ohledem na oteplení vodičů)';
     }
     if (kind === 'fuse') return 'max. Zs = 230 V / Ia; Ia (0,4 s) podle časoproudové charakteristiky pojistky';
     return '';
