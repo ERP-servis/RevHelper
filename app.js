@@ -61,7 +61,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 20;
+const VERSION = 21;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1249,3 +1249,6 @@ init();
   document.getElementById('spVer').textContent = 'Verze ' + VERSION + ' (' + BUILD_DATE + ')';
   setTimeout(() => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 450); }, 1000);
 })();
+
+/* Safari na iPhonu: zákaz přiblížení stránky gestem dvěma prsty (plátno Hromosvodu má vlastní zoom) */
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
