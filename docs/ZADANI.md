@@ -328,3 +328,5 @@ Jasně uveď, co jsi **nemohl ověřit** (zejména fotoaparát, sdílení soubor
 - **Seznam svodů**: pořadové číslo a zemní odpor [Ω], záznam `drawings/svody`, součást zálohy (klíč `svody`).
 - Výrobce, Typ chrániče a Jmenovitý proud: vlastní rozbalovací seznam (tlačítko ▾) místo `<datalist>`.
 - Fotky: **původní rozlišení bez zmenšení** (kap. 9.3 už neplatí), plus malý náhled pro mřížku.
+
+- **Zakázky (verze 18):** první karta **Zakázky** (`#/zakazky`). Zakázka má zákazníka, adresu, IČO, číslo zakázky a druh revize (elektroinstalace, hromosvod nebo obojí). Až po výběru zakázky se do karty Elektroinstalace načte její strom a do karty Hromosvod její budovy. Karta Hromosvod má výběr budovy a tlačítko „+ Budova“; náčrt a svody se ukládají zvlášť pro každou budovu. Záloha má verzi 3 (klíče `jobs`, `drawings`), starší zálohy a data se při načtení převedou do zakázky „Původní data“. IndexedDB má verzi 3 (nový store `jobs`).

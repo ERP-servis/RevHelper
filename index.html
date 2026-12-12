@@ -29,11 +29,35 @@ try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') 
 <dialog id="dlgAdd" aria-labelledby="addTitle">
   <form id="addForm" autocomplete="off">
     <h2 id="addTitle">Nová položka</h2>
-    <label class="fld"><span class="flabel">Typ</span><select id="addType"></select></label>
+    <label class="fld" id="addTypeFld"><span class="flabel">Typ</span><select id="addType"></select></label>
     <label class="fld"><span class="flabel">Název</span><input id="addName" type="text" required placeholder="např. RB1, Obvod 12 – zásuvky"></label>
     <div class="dlg-actions">
+      <button type="button" class="btn danger push" id="addDelete" hidden>Smazat</button>
       <button type="button" class="btn" id="addCancel">Zrušit</button>
-      <button type="submit" class="btn primary">Přidat</button>
+      <button type="submit" class="btn primary" id="addOk">Přidat</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgJob" aria-labelledby="jobTitle">
+  <form id="jobForm" autocomplete="off">
+    <h2 id="jobTitle">Nová zakázka</h2>
+    <label class="fld"><span class="flabel">Zákazník</span><input id="jobCustomer" type="text" aria-label="Zákazník" placeholder="Název zákazníka"></label>
+    <label class="fld"><span class="flabel">Adresa</span><input id="jobAddress" type="text" aria-label="Adresa" placeholder="Ulice, město"></label>
+    <div class="grid2" style="margin-top:12px">
+      <label class="fld"><span class="flabel">IČO</span><input id="jobIco" type="text" inputmode="numeric" aria-label="IČO" placeholder="8 číslic"></label>
+      <label class="fld"><span class="flabel">Číslo zakázky</span><input id="jobNumber" type="text" aria-label="Číslo zakázky"></label>
+    </div>
+    <fieldset class="chks">
+      <legend class="flabel">Druh revize</legend>
+      <label class="chk"><input type="checkbox" id="jobElektro"><span>Revize elektroinstalace</span></label>
+      <label class="chk"><input type="checkbox" id="jobHromosvod"><span>Revize hromosvodu</span></label>
+    </fieldset>
+    <p id="jobMsg" class="msg" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn danger push" id="jobDelete" hidden>Smazat</button>
+      <button type="button" class="btn" id="jobCancel">Zrušit</button>
+      <button type="submit" class="btn primary">Uložit</button>
     </div>
   </form>
 </dialog>

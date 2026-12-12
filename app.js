@@ -23,6 +23,8 @@ const ICONS = {
   redo:     S+'<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
   fit:      S+'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   line:     S+'<path d="M6.2 17.8L17.8 6.2"/><circle cx="5" cy="19" r="1.7"/><circle cx="19" cy="5" r="1.7"/></svg>',
+  clipboard: S+'<rect x="5" y="4.5" width="14" height="17" rx="2"/><rect x="9" y="2.5" width="6" height="3.5" rx="1"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg>',
+  check:    S+'<path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 };
 function icon(name, cls) {
   const s = document.createElement('span');
@@ -59,8 +61,8 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 17;
-const BUILD_DATE = '11. 12. 2026';
+const VERSION = 18;
+const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;
@@ -74,9 +76,10 @@ function txDone(tx) {
 const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('reviznik-db', 2);
+    const r = indexedDB.open('reviznik-db', 3);
     r.onupgradeneeded = () => {
       const d = r.result, tx = r.transaction;
+      if (!d.objectStoreNames.contains('jobs')) d.createObjectStore('jobs', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('nodes')) d.createObjectStore('nodes', { keyPath: 'id' });
       const ps = d.objectStoreNames.contains('photos') ? tx.objectStore('photos') : d.createObjectStore('photos', { keyPath: 'id' });
       if (!ps.indexNames.contains('nodeId')) ps.createIndex('nodeId', 'nodeId');
@@ -98,10 +101,15 @@ let selId = null;
 let lastTreeHash = '#/';
 try { lastTreeHash = sessionStorage.getItem('lastTreeHash') || '#/'; } catch (e) {}
 let thumbUrls = [];
+const jobs = new Map();
+let activeJob = null;
+try { activeJob = localStorage.getItem('activeJob') || null; } catch (e) {}
+const jobOf = () => (activeJob && jobs.get(activeJob)) || null;
 
 async function loadAll() {
-  const tx = db.transaction(['nodes', 'photos']);
+  const tx = db.transaction(['nodes', 'photos', 'jobs']);
   const allReq = reqP(tx.objectStore('nodes').getAll());
+  const jobReq = reqP(tx.objectStore('jobs').getAll());
   const counts = new Map();
   const cntReq = new Promise((res, rej) => {
     const r = tx.objectStore('photos').index('nodeId').openKeyCursor();
@@ -109,9 +117,11 @@ async function loadAll() {
     r.onerror = () => rej(r.error);
   });
   const all = await allReq;
+  const allJobs = await jobReq;
   await cntReq;
-  nodes.clear(); photoCounts.clear();
+  nodes.clear(); photoCounts.clear(); jobs.clear();
   for (const n of all) nodes.set(n.id, n);
+  for (const j of allJobs) jobs.set(j.id, normalizeJob(j));
   for (const [k, v] of counts) photoCounts.set(k, v);
 }
 function putNode(n) {
@@ -127,7 +137,69 @@ function normalizeNode(x) {
     createdAt: x.createdAt || Date.now(), updatedAt: x.updatedAt || 0
   };
   if (x.type === 'circuit') n.device = Object.assign(newDevice(), x.device || {});
+  if (x.type === 'building' && x.jobId) n.jobId = String(x.jobId);
   return n;
+}
+const txt = v => String(v == null ? '' : v).trim();
+function normalizeJob(x) {
+  const j = {
+    id: String(x.id), customer: txt(x.customer), address: txt(x.address), ico: txt(x.ico), number: txt(x.number),
+    elektro: !!x.elektro, hromosvod: !!x.hromosvod, createdAt: x.createdAt || Date.now(), updatedAt: x.updatedAt || 0
+  };
+  if (!j.elektro && !j.hromosvod) j.elektro = true;
+  return j;
+}
+function putJob(j) {
+  const tx = db.transaction('jobs', 'readwrite');
+  tx.objectStore('jobs').put(j);
+  return txDone(tx);
+}
+function rootJob(n) { const a = ancestors(n); return (a.length ? a[0] : n).jobId || null; }
+function jobRoots(cm) { return (cm.get(null) || []).filter(n => n.jobId === activeJob); }
+function setActiveJob(id) {
+  activeJob = id || null;
+  try { localStorage.setItem('activeJob', activeJob || ''); } catch (e) {}
+  lastTreeHash = '#/';
+  try { sessionStorage.setItem('lastTreeHash', '#/'); } catch (e) {}
+  selId = null;
+}
+/* Stará data (před verzí 18) nemají zakázku: budovy se přiřadí do zakázky „Původní data“,
+   dosavadní náčrt a svody (jediné, bez budovy) se přesunou k první budově. Bezpečné spouštět opakovaně. */
+async function migrate() {
+  const orphans = [...nodes.values()].filter(n => n.type === 'building' && !n.parentId && !n.jobId);
+  const ds0 = db.transaction('drawings').objectStore('drawings');
+  const [oldSk, oldSv] = await Promise.all([reqP(ds0.get('main')), reqP(ds0.get('svody'))]);
+  if (!orphans.length && !oldSk && !oldSv) return;
+  const hasSk = !!(oldSk && Array.isArray(oldSk.strokes) && oldSk.strokes.length);
+  const hasSv = !!(oldSv && Array.isArray(oldSv.items) && oldSv.items.length);
+  const byName = (a, b) => collator.compare(a.name, b.name);
+  let target = null, exSk = null, exSv = null;
+  if (hasSk || hasSv) {
+    target = [...nodes.values()].filter(n => n.type === 'building' && !n.parentId && (!n.jobId || n.jobId === 'legacy')).sort(byName)[0] || null;
+    if (target) {
+      const s2 = db.transaction('drawings').objectStore('drawings');
+      [exSk, exSv] = await Promise.all([reqP(s2.get(sketchId(target.id))), reqP(s2.get(svodyId(target.id)))]);
+    }
+  }
+  const now = Date.now();
+  const tx = db.transaction(['nodes', 'drawings', 'jobs'], 'readwrite');
+  if (orphans.length || hasSk || hasSv) {
+    if (!jobs.has('legacy')) {
+      const lj = { id: 'legacy', customer: 'Původní data', address: '', ico: '', number: '', elektro: true, hromosvod: true, createdAt: now, updatedAt: now };
+      jobs.set(lj.id, lj); tx.objectStore('jobs').put(lj);
+    }
+    for (const n of orphans) { n.jobId = 'legacy'; tx.objectStore('nodes').put(n); }
+    if ((hasSk || hasSv) && !target) {
+      target = { id: uuid(), parentId: null, type: 'building', name: 'Budova', description: '', createdAt: now, updatedAt: now, jobId: 'legacy' };
+      nodes.set(target.id, target); tx.objectStore('nodes').put(target);
+    }
+  }
+  const dst = tx.objectStore('drawings');
+  if (hasSk && (!exSk || (oldSk.updatedAt || 0) > (exSk.updatedAt || 0))) dst.put({ id: sketchId(target.id), strokes: oldSk.strokes, updatedAt: oldSk.updatedAt || 0 });
+  if (hasSv && (!exSv || (oldSv.updatedAt || 0) > (exSv.updatedAt || 0))) dst.put({ id: svodyId(target.id), items: oldSv.items, updatedAt: oldSv.updatedAt || 0 });
+  if (oldSk) dst.delete('main');
+  if (oldSv) dst.delete('svody');
+  await txDone(tx);
 }
 function childMap() {
   const m = new Map();
@@ -207,6 +279,7 @@ function parseHash() {
   const h = location.hash || '#/';
   if (h === '#/hromosvod' || h === '#/kresleni') return { v: 'draw' };
   if (h === '#/nastaveni') return { v: 'set' };
+  if (h === '#/zakazky') return { v: 'jobs' };
   const m = h.match(/^#\/n\/(.+)$/);
   if (m) { try { return { v: 'tree', id: decodeURIComponent(m[1]) }; } catch (e) {} }
   return { v: 'tree', id: null };
@@ -217,21 +290,32 @@ function route(force) {
   flush();
   lastRouted = key;
   const r = parseHash();
+  $('#jobsView').hidden = r.v !== 'jobs';
   $('#shell').hidden = r.v !== 'tree';
   $('#drawView').hidden = r.v !== 'draw';
   $('#setView').hidden = r.v !== 'set';
-  const cur = { tree: 'tabRev', draw: 'tabDraw', set: 'tabSet' }[r.v];
+  const cur = { jobs: 'tabJobs', tree: 'tabRev', draw: 'tabDraw', set: 'tabSet' }[r.v];
   document.querySelectorAll('.tabbar .tab').forEach(t => { if (t.id === cur) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
-  $('#topTitle').textContent = { tree: 'Elektroinstalace', draw: 'Hromosvod', set: 'Nastavení' }[r.v];
+  $('#topTitle').textContent = { jobs: 'Zakázky', tree: 'Elektroinstalace', draw: 'Hromosvod', set: 'Nastavení' }[r.v];
+  const aj = jobOf();
+  $('#topSub').textContent = aj && (r.v === 'tree' || r.v === 'draw') ? aj.customer + (aj.number ? ' · ' + aj.number : '') : '';
   const act = $('#topActions'); act.textContent = '';
-  if (r.v !== 'draw') Draw.hide();
-  if (r.v === 'tree') {
-    lastTreeHash = key;
-    try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
+  if (r.v !== 'draw') { Draw.hide(); if (svodyTimer) saveSvodyNow(); }
+  if (r.v === 'jobs') {
+    revokeThumbs();
     act.append(
       el('button', { type: 'button', class: 'btn', onclick: openBackup }, 'Záloha'),
-      el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'tree') }, '+ Budova'));
-    selId = r.id;
+      el('button', { type: 'button', class: 'btn primary', onclick: () => openJob(null) }, '+ Zakázka'));
+    renderJobs();
+  } else if (r.v === 'tree') {
+    lastTreeHash = key;
+    try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
+    const blocked = !!gate('elektro');
+    act.append(
+      el('button', { type: 'button', class: 'btn', onclick: openBackup }, 'Záloha'),
+      blocked ? null : el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'tree') }, '+ Budova'));
+    selId = blocked ? null : r.id;
+    if (selId && nodes.has(selId) && rootJob(nodes.get(selId)) !== activeJob) selId = null;
     if (selId && nodes.has(selId)) {
       let ch = false;
       for (const a of ancestors(nodes.get(selId))) if (!expanded.has(a.id)) { expanded.add(a.id); ch = true; }
@@ -241,7 +325,7 @@ function route(force) {
     renderTree(); renderDetail();
   } else {
     revokeThumbs();
-    if (r.v === 'draw') showHromPane(hromPane);
+    if (r.v === 'draw') showHromosvod();
     else renderSettings();
   }
 }
@@ -249,21 +333,94 @@ function refreshView() {
   const v = parseHash().v;
   if (v === 'tree') { renderTree(); renderDetail(); }
   else if (v === 'set') renderSettings();
-  else if (v === 'draw') renderSvody();
+  else if (v === 'draw') showHromosvod();
+  else if (v === 'jobs') renderJobs();
 }
 
-/* ---------- karta Hromosvod: náčrt + seznam svodů ---------- */
+/* prázdný stav karty, když není vybraná zakázka nebo zakázka daný druh revize neobsahuje */
+function gate(kind) {
+  const j = jobOf();
+  const btn = (label, fn) => el('button', { type: 'button', class: 'btn primary', style: 'margin-top:14px', onclick: fn }, label);
+  if (!j) return el('div', { class: 'empty' }, icon('clipboard', 'big'),
+    el('p', { class: 'e1' }, 'Není vybraná zakázka.'),
+    el('p', null, 'Nejdřív vyber nebo vytvoř zakázku na kartě Zakázky.'),
+    btn('Přejít na Zakázky', () => nav('#/zakazky')));
+  if (!j[kind]) return el('div', { class: 'empty' }, icon('clipboard', 'big'),
+    el('p', { class: 'e1' }, 'Zakázka neobsahuje revizi ' + (kind === 'elektro' ? 'elektroinstalace' : 'hromosvodu') + '.'),
+    el('p', null, 'Druh revize můžeš změnit v úpravě zakázky.'),
+    btn('Upravit zakázku', () => openJob(j.id)));
+  return null;
+}
+
+/* ---------- karta Hromosvod: budova + náčrt + seznam svodů (vše po budovách) ---------- */
+const sketchId = b => 'sketch:' + b, svodyId = b => 'svody:' + b;
 let hromPane = 'sketch';
+let hromBld = null;      // vybraná budova
+let hromLoaded = null;   // budova, jejíž náčrt a svody jsou právě načtené
+let hromToken = 0;
 let svody = { items: [], updatedAt: 0 };
 let svodyTimer = null;
 function saveSvodyNow() {
   clearTimeout(svodyTimer); svodyTimer = null;
-  if (!db) return Promise.resolve();
+  if (!db || !hromLoaded) return Promise.resolve();
   const tx = db.transaction('drawings', 'readwrite');
-  tx.objectStore('drawings').put({ id: 'svody', items: svody.items, updatedAt: svody.updatedAt });
+  tx.objectStore('drawings').put({ id: svodyId(hromLoaded), items: svody.items, updatedAt: svody.updatedAt });
   return txDone(tx).catch(() => {});
 }
+function setHromBld(id) {
+  hromBld = id;
+  try {
+    const m = JSON.parse(localStorage.getItem('hromBld')) || {};
+    m[activeJob] = id; localStorage.setItem('hromBld', JSON.stringify(m));
+  } catch (e) {}
+}
+function pickHromBld(list) {
+  if (hromBld && list.some(b => b.id === hromBld)) return;
+  let m = {}; try { m = JSON.parse(localStorage.getItem('hromBld')) || {}; } catch (e) {}
+  hromBld = (list.find(b => b.id === m[activeJob]) || list[0] || {}).id || null;
+}
+/* odpojí náčrt a svody od budovy; save=false zahodí rozpracované změny (budova se maže) */
+function dropHrom(save) {
+  if (save) { saveSvodyNow(); Draw.open(null, null); }
+  else { clearTimeout(svodyTimer); svodyTimer = null; Draw.drop(); }
+  hromLoaded = null; svody = { items: [], updatedAt: 0 }; updateSvodyTab();
+}
+async function showHromosvod() {
+  const token = ++hromToken;
+  const empty = $('#hromEmpty'), bar = $('#hromBar');
+  const showEmpty = node => { empty.textContent = ''; empty.append(node); empty.hidden = false; bar.hidden = true; $('#drawPane').hidden = true; $('#svodyPane').hidden = true; Draw.hide(); };
+  const g = gate('hromosvod');
+  if (g) { dropHrom(true); showEmpty(g); return; }
+  const cm = childMap(), list = jobRoots(cm);
+  if (!list.length) {
+    dropHrom(true);
+    showEmpty(el('div', { class: 'empty' }, icon('building', 'big'),
+      el('p', { class: 'e1' }, 'Zatím tu není žádná budova.'),
+      el('p', null, 'Přidej budovu, pro kterou chceš zakreslit hromosvod a zapsat svody.'),
+      el('button', { type: 'button', class: 'btn primary', style: 'margin-top:14px', onclick: () => openAdd(null, 'hrom') }, '+ Budova')));
+    return;
+  }
+  pickHromBld(list);
+  const sel = $('#hromSel');
+  sel.textContent = '';
+  list.forEach(b => sel.append(el('option', { value: b.id }, b.name || '(bez názvu)')));
+  sel.value = hromBld;
+  if (hromLoaded !== hromBld) {
+    const want = hromBld;
+    saveSvodyNow(); Draw.save();
+    const ds = db.transaction('drawings').objectStore('drawings');
+    const [sk, sv] = await Promise.all([reqP(ds.get(sketchId(want))), reqP(ds.get(svodyId(want)))]);
+    if (token !== hromToken) return;
+    hromLoaded = want;
+    Draw.open(sketchId(want), sk);
+    svody = sv ? { items: cleanSvody(sv.items), updatedAt: sv.updatedAt || 0 } : { items: [], updatedAt: 0 };
+    updateSvodyTab();
+  }
+  empty.hidden = true; bar.hidden = false;
+  showHromPane(hromPane);
+}
 function svodyChanged() {
+  if (!hromLoaded) return;
   svody.updatedAt = Date.now();
   clearTimeout(svodyTimer); svodyTimer = setTimeout(saveSvodyNow, 400);
   updateSvodyTab();
@@ -339,7 +496,9 @@ function treeItem(n, cm) {
 function renderTree() {
   const sc = $('#treeScroll');
   sc.textContent = '';
-  const cm = childMap(), roots = cm.get(null) || [];
+  const g = gate('elektro');
+  if (g) { sc.append(g); return; }
+  const cm = childMap(), roots = jobRoots(cm);
   if (!roots.length) {
     sc.append(el('div', { class: 'empty' }, icon('building', 'big'),
       el('p', { class: 'e1' }, 'Zatím tu nic není.'),
@@ -411,6 +570,7 @@ function renderDetail() {
   const pane = $('#detailPane');
   revokeThumbs(); pane.textContent = ''; savedEl = null; savedFor = null;
   const back = () => el('button', { type: 'button', class: 'btn small only-narrow', onclick: () => go(null) }, '‹ Strom');
+  if (gate('elektro')) { pane.append(el('div', { class: 'placeholder' })); return; }
   if (!selId) {
     pane.append(el('div', { class: 'placeholder' }, el('p', null, 'Vyber položku ve stromu vlevo.'), el('p', null, 'Nebo přidej novou budovu tlačítkem „+ Budova“ nahoře.')));
     return;
@@ -494,15 +654,29 @@ function renderDetail() {
 }
 
 /* ---------- přidání a smazání položky ---------- */
-let addParent = null, addMode = 'tree';
+/* addMode: 'tree' | 'detail' | 'hrom' (budova přidaná z karty Hromosvod); addEdit = id budovy při přejmenování */
+let addParent = null, addMode = 'tree', addEdit = null;
 function openAdd(parentId, mode) {
   flush();
-  addParent = parentId; addMode = mode;
+  addParent = parentId; addMode = mode; addEdit = null;
   const p = parentId ? nodes.get(parentId) : null;
   const types = !p ? ['building'] : p.type === 'building' ? ['board'] : ['board', 'circuit'];
   const sel = $('#addType'); sel.textContent = '';
   types.forEach(t => sel.append(el('option', { value: t }, TYPE_NAME[t])));
+  $('#addTitle').textContent = p ? 'Nová položka' : 'Nová budova';
+  $('#addTypeFld').hidden = false; $('#addDelete').hidden = true; $('#addOk').textContent = 'Přidat';
   $('#addName').value = '';
+  $('#dlgAdd').showModal();
+  $('#addName').focus();
+}
+function openBuilding(id) {
+  const n = nodes.get(id);
+  if (!n) return;
+  flush();
+  addEdit = id; addParent = n.parentId; addMode = 'hrom';
+  $('#addTitle').textContent = 'Budova';
+  $('#addTypeFld').hidden = true; $('#addDelete').hidden = false; $('#addOk').textContent = 'Uložit';
+  $('#addName').value = n.name;
   $('#dlgAdd').showModal();
   $('#addName').focus();
 }
@@ -510,35 +684,136 @@ async function submitAdd(e) {
   e.preventDefault();
   const name = $('#addName').value.trim();
   if (!name) return;
+  if (addEdit) {
+    const b = nodes.get(addEdit);
+    if (b && b.name !== name) { b.name = name; b.updatedAt = Date.now(); try { await putNode(b); } catch (err) { return; } }
+    $('#dlgAdd').close(); addEdit = null;
+    refreshView();
+    return;
+  }
   const type = $('#addType').value, now = Date.now();
   const n = { id: uuid(), parentId: addParent, type, name, description: '', createdAt: now, updatedAt: now };
   if (type === 'circuit') n.device = newDevice();
+  if (type === 'building') n.jobId = activeJob;
   nodes.set(n.id, n);
   try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return; }
   if (addParent) { expanded.add(addParent); saveExpanded(); }
   $('#dlgAdd').close();
-  if (addMode === 'tree' && wide()) go(n.id);
+  if (addMode === 'hrom') { setHromBld(n.id); showHromosvod(); }
+  else if (addMode === 'tree' && wide()) go(n.id);
   else refreshView();
 }
 function alertMsg(t) { const s = $('#photoStatus'); if (s) s.textContent = t; }
 
+/* odstraní uzly (a jejich fotky a náčrty hromosvodu); jobId = smaže i celou zakázku */
+async function purge(ids, jobId) {
+  clearTimeout(saveTimer); saveTimer = null; dirtyId = null;
+  if (hromLoaded && ids.includes(hromLoaded)) dropHrom(false);
+  const tx = db.transaction(['nodes', 'photos', 'drawings', 'jobs'], 'readwrite');
+  const ns = tx.objectStore('nodes'), ps = tx.objectStore('photos'), idx = ps.index('nodeId'), ds = tx.objectStore('drawings');
+  for (const i of ids) {
+    ns.delete(i); ds.delete(sketchId(i)); ds.delete(svodyId(i));
+    const kr = idx.getAllKeys(i);
+    kr.onsuccess = () => kr.result.forEach(k => ps.delete(k));
+  }
+  if (jobId) tx.objectStore('jobs').delete(jobId);
+  await txDone(tx);
+  ids.forEach(i => { nodes.delete(i); photoCounts.delete(i); expanded.delete(i); });
+  if (jobId) jobs.delete(jobId);
+  saveExpanded();
+}
 async function deleteNode(id) {
   const n = nodes.get(id);
   if (!n) return;
   const ids = descendantIds(id);
-  if (!confirm(`Smazat „${n.name}“ včetně ${ids.length - 1} podřízených položek a všech jejich fotografií? Nelze vrátit.`)) return;
-  clearTimeout(saveTimer); saveTimer = null; dirtyId = null;
-  const tx = db.transaction(['nodes', 'photos'], 'readwrite');
-  const ns = tx.objectStore('nodes'), idx = tx.objectStore('photos').index('nodeId'), ps = tx.objectStore('photos');
-  for (const i of ids) {
-    ns.delete(i);
-    const kr = idx.getAllKeys(i);
-    kr.onsuccess = () => kr.result.forEach(k => ps.delete(k));
+  if (!confirm(`Smazat „${n.name}“ včetně ${ids.length - 1} podřízených položek, všech jejich fotografií${n.type === 'building' ? ' a náčrtu hromosvodu se svody' : ''}? Nelze vrátit.`)) return;
+  await purge(ids);
+  if (parseHash().v === 'tree') go(n.parentId && nodes.has(n.parentId) ? n.parentId : null);
+  else refreshView();
+}
+
+/* ---------- zakázky ---------- */
+const jobSub = j => [j.number ? 'Zakázka ' + j.number : '', j.address, j.ico ? 'IČO ' + j.ico : ''].filter(Boolean).join(' · ');
+function selectJob(id) {
+  const j = jobs.get(id);
+  if (!j) return;
+  setActiveJob(id);
+  nav(j.elektro ? '#/' : '#/hromosvod');
+}
+function renderJobs() {
+  const v = $('#jobsView');
+  v.textContent = '';
+  const list = [...jobs.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const wrap = el('div', { class: 'jobwrap' });
+  if (!list.length) {
+    wrap.append(el('div', { class: 'empty' }, icon('clipboard', 'big'),
+      el('p', { class: 'e1' }, 'Zatím tu není žádná zakázka.'),
+      el('p', null, 'Vytvoř ji tlačítkem „+ Zakázka“ nahoře. Po jejím výběru se načte do karet Elektroinstalace a Hromosvod.')));
+  } else {
+    wrap.append(el('p', { class: 'hint', style: 'margin:0 2px 10px' }, 'Klepnutím vybereš zakázku. Vybraná zakázka se načte do karet Elektroinstalace a Hromosvod.'));
+    const ul = el('ul', { class: 'joblist' });
+    for (const j of list) {
+      const act = j.id === activeJob, sub = jobSub(j);
+      ul.append(el('li', { class: 'job' + (act ? ' active' : '') },
+        el('button', { type: 'button', class: 'job-main', 'aria-current': act ? 'true' : null, onclick: () => selectJob(j.id) },
+          el('span', { class: 'jtxt' },
+            el('div', { class: 'jname' }, j.customer),
+            sub ? el('div', { class: 'jsub' }, sub) : null,
+            el('div', { class: 'jtags' }, j.elektro ? el('span', { class: 'tag' }, 'Elektroinstalace') : null, j.hromosvod ? el('span', { class: 'tag' }, 'Hromosvod') : null)),
+          act ? el('span', { class: 'jcheck', title: 'Vybraná zakázka' }, icon('check')) : null),
+        el('button', { type: 'button', class: 'btn small', onclick: () => openJob(j.id) }, 'Upravit')));
+    }
+    wrap.append(ul);
   }
-  await txDone(tx);
-  ids.forEach(i => { nodes.delete(i); photoCounts.delete(i); expanded.delete(i); });
-  saveExpanded();
-  go(n.parentId && nodes.has(n.parentId) ? n.parentId : null);
+  v.append(wrap);
+}
+let jobEdit = null;
+function openJob(id) {
+  jobEdit = id ? jobs.get(id) || null : null;
+  const j = jobEdit;
+  $('#jobTitle').textContent = j ? 'Upravit zakázku' : 'Nová zakázka';
+  $('#jobCustomer').value = j ? j.customer : '';
+  $('#jobAddress').value = j ? j.address : '';
+  $('#jobIco').value = j ? j.ico : '';
+  $('#jobNumber').value = j ? j.number : '';
+  $('#jobElektro').checked = j ? j.elektro : true;
+  $('#jobHromosvod').checked = j ? j.hromosvod : false;
+  $('#jobDelete').hidden = !j;
+  $('#jobMsg').textContent = '';
+  $('#dlgJob').showModal();
+  $('#jobCustomer').focus();
+}
+async function submitJob(e) {
+  e.preventDefault();
+  const msg = t => { $('#jobMsg').textContent = t; };
+  const customer = $('#jobCustomer').value.trim(), address = $('#jobAddress').value.trim(), number = $('#jobNumber').value.trim();
+  const ico = $('#jobIco').value.replace(/\s+/g, '');
+  const elektro = $('#jobElektro').checked, hromosvod = $('#jobHromosvod').checked;
+  if (!customer) { msg('Vyplň název zákazníka.'); $('#jobCustomer').focus(); return; }
+  if (ico && !/^\d{8}$/.test(ico)) { msg('IČO má mít 8 číslic.'); $('#jobIco').focus(); return; }
+  if (!elektro && !hromosvod) { msg('Vyber alespoň jeden druh revize.'); return; }
+  const now = Date.now();
+  const j = jobEdit ? Object.assign({}, jobEdit) : { id: uuid(), createdAt: now };
+  Object.assign(j, { customer, address, ico, number, elektro, hromosvod, updatedAt: now });
+  try { await putJob(j); } catch (err) { msg('Uložení se nezdařilo: ' + err.message); return; }
+  const isNew = !jobEdit;
+  jobs.set(j.id, j);
+  if (isNew) setActiveJob(j.id);
+  $('#dlgJob').close();
+  jobEdit = null;
+  route(true);
+}
+async function deleteJob() {
+  const j = jobEdit;
+  if (!j) return;
+  const roots = [...nodes.values()].filter(n => n.type === 'building' && !n.parentId && n.jobId === j.id);
+  const ids = roots.flatMap(r => descendantIds(r.id));
+  if (!confirm(`Smazat zakázku „${j.customer}“ včetně ${roots.length} budov, ${ids.length - roots.length} dalších položek, všech fotografií a náčrtů hromosvodu? Nelze vrátit.`)) return;
+  await purge(ids, j.id);
+  if (activeJob === j.id) setActiveJob(null);
+  $('#dlgJob').close();
+  jobEdit = null;
+  route(true);
 }
 
 /* ---------- fotky ---------- */
@@ -751,11 +1026,11 @@ async function openBackup() {
   try {
     const tx = db.transaction('photos');
     const cnt = await reqP(tx.objectStore('photos').count());
-    let text = `Položek: ${nodes.size}, fotografií: ${cnt}.`;
+    let text = `Zakázek: ${jobs.size}, položek: ${nodes.size}, fotografií: ${cnt}.`;
     try {
       if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); if (e && e.usage) text += ` Využito přibližně ${mb(e.usage)} MB.`; }
     } catch (e) {}
-    $('#bkInfo').textContent = text + ' Součástí zálohy jsou i seznamy voleb a náčrt. Data jsou uložena jen v tomto zařízení – zálohuj je pravidelně.';
+    $('#bkInfo').textContent = text + ' Součástí zálohy jsou i seznamy voleb, náčrty a svody hromosvodu. Data jsou uložena jen v tomto zařízení – zálohuj je pravidelně.';
   } catch (e) { $('#bkInfo').textContent = 'Počet položek se nepodařilo zjistit.'; }
 }
 const pad2 = n => String(n).padStart(2, '0');
@@ -766,9 +1041,11 @@ async function createBackup(withPhotos) {
   const btns = [$('#bkCreate'), $('#bkCreateStruct')]; btns.forEach(b => b.disabled = true);
   try {
     await flush();
-    const parts = ['{"app":"reviznik","version":2,"exportedAt":' + Date.now() + ',"nodes":' + JSON.stringify([...nodes.values()]) +
-      ',"settings":' + JSON.stringify(getLists()) + ',"drawing":' + JSON.stringify(Draw.data()) +
-      ',"svody":' + JSON.stringify({ items: svody.items, updatedAt: svody.updatedAt }) + ',"photos":['];
+    Draw.save(); await saveSvodyNow();
+    const drawings = await reqP(db.transaction('drawings').objectStore('drawings').getAll());
+    const parts = ['{"app":"reviznik","version":3,"exportedAt":' + Date.now() + ',"jobs":' + JSON.stringify([...jobs.values()]) +
+      ',"nodes":' + JSON.stringify([...nodes.values()]) +
+      ',"settings":' + JSON.stringify(getLists()) + ',"drawings":' + JSON.stringify(drawings) + ',"photos":['];
     if (withPhotos) {
       const keys = await reqP(db.transaction('photos').objectStore('photos').getAllKeys());
       for (let i = 0; i < keys.length; i++) {
@@ -815,14 +1092,39 @@ async function importFile(file) {
   bkMsg('Načítám…');
   try {
     await flush();
-    let added = 0, updated = 0, kept = 0, newPhotos = 0, newOpts = 0, sketch = false;
+    let added = 0, updated = 0, kept = 0, newPhotos = 0, newOpts = 0, newJobs = 0, newDraws = 0;
+    Draw.save(); await saveSvodyNow();   // rozpracovaný náčrt a svody se uloží, aby šly porovnat s tím ze souboru
     const writes = [];
     for (const x of data.nodes) {
       if (!x || !x.id || !TYPE_NAME[x.type]) continue;
       const n = normalizeNode(x), loc = nodes.get(n.id);
       if (!loc) { writes.push(n); added++; }
-      else if (n.updatedAt > (loc.updatedAt || 0)) { writes.push(n); updated++; }
+      else if (n.updatedAt > (loc.updatedAt || 0)) {
+        if (!n.jobId && loc.jobId) n.jobId = loc.jobId;   // stará záloha nezná zakázku
+        writes.push(n); updated++;
+      }
       else kept++;
+    }
+    const jobWrites = [];
+    for (const x of Array.isArray(data.jobs) ? data.jobs : []) {
+      if (!x || !x.id) continue;
+      const j = normalizeJob(x), loc = jobs.get(j.id);
+      if (!loc || j.updatedAt > (loc.updatedAt || 0)) { jobWrites.push(j); if (!loc) newJobs++; }
+    }
+    // náčrty a svody po budovách (starší záloha: jediný náčrt „main“ a „svody“, přiřadí je migrate())
+    const localDraw = new Map((await reqP(db.transaction('drawings').objectStore('drawings').getAll())).map(r => [r.id, r]));
+    const drawWrites = [];
+    const incoming = Array.isArray(data.drawings) ? data.drawings.slice() : [];
+    if (data.drawing && Array.isArray(data.drawing.strokes)) incoming.push({ id: 'main', strokes: data.drawing.strokes, updatedAt: data.drawing.updatedAt });
+    if (data.svody && Array.isArray(data.svody.items)) incoming.push({ id: 'svody', items: data.svody.items, updatedAt: data.svody.updatedAt });
+    for (const r of incoming) {
+      if (!r || typeof r.id !== 'string' || !/^(sketch:.+|svody:.+|main|svody)$/.test(r.id)) continue;
+      const loc = localDraw.get(r.id);
+      if (loc && (r.updatedAt || 0) <= (loc.updatedAt || 0)) continue;
+      drawWrites.push(r.id.startsWith('sketch:') || r.id === 'main'
+        ? { id: r.id, strokes: Array.isArray(r.strokes) ? r.strokes : [], updatedAt: r.updatedAt || 0 }
+        : { id: r.id, items: cleanSvody(r.items), updatedAt: r.updatedAt || 0 });
+      newDraws++;
     }
     const have = new Set(await reqP(db.transaction('photos').objectStore('photos').getAllKeys()));
     const photoWrites = [];
@@ -830,9 +1132,11 @@ async function importFile(file) {
       if (!p || !p.id || have.has(p.id)) continue;
       try { photoWrites.push({ id: String(p.id), nodeId: String(p.nodeId), caption: String(p.caption || ''), createdAt: p.createdAt || Date.now(), blob: dataUrlToBlob(p.data) }); have.add(p.id); newPhotos++; } catch (e) {}
     }
-    const tx = db.transaction(['nodes', 'photos'], 'readwrite');
+    const tx = db.transaction(['nodes', 'photos', 'jobs', 'drawings'], 'readwrite');
     writes.forEach(n => tx.objectStore('nodes').put(n));
     photoWrites.forEach(p => tx.objectStore('photos').put(p));
+    jobWrites.forEach(j => tx.objectStore('jobs').put(j));
+    drawWrites.forEach(r => tx.objectStore('drawings').put(r));
     await txDone(tx);
     if (data.settings && typeof data.settings === 'object') {
       const lists = getLists();
@@ -846,42 +1150,50 @@ async function importFile(file) {
       }
       if (newOpts) saveLists(lists);
     }
-    if (data.drawing) sketch = Draw.mergeFrom(data.drawing);
-    let svodyNew = false;
-    if (data.svody && Array.isArray(data.svody.items) && (data.svody.updatedAt || 0) > svody.updatedAt) {
-      svody = { items: cleanSvody(data.svody.items), updatedAt: data.svody.updatedAt };
-      await saveSvodyNow(); svodyNew = true; updateSvodyTab();
-    }
     await loadAll();
-    refreshView();
-    bkMsg(`Hotovo. Nových položek: ${added}, aktualizovaných: ${updated}, ponechaných (místní je novější): ${kept}, nových fotografií: ${newPhotos}.` +
-      (newOpts ? ` Nových voleb v seznamech: ${newOpts}.` : '') + (sketch ? ' Náčrt byl nahrazen novějším.' : '') + (svodyNew ? ' Seznam svodů byl nahrazen novějším.' : ''));
+    await migrate();
+    dropHrom(false);   // náčrt a svody se načtou znovu z databáze (už jsou uložené)
+    if (activeJob && !jobs.has(activeJob)) setActiveJob(null);
+    route(true);
+    bkMsg(`Hotovo. Nových zakázek: ${newJobs}, nových položek: ${added}, aktualizovaných: ${updated}, ponechaných (místní je novější): ${kept}, nových fotografií: ${newPhotos}.` +
+      (newOpts ? ` Nových voleb v seznamech: ${newOpts}.` : '') + (newDraws ? ` Náčrtů a seznamů svodů z (novějšího) souboru: ${newDraws}.` : ''));
   } catch (e) { bkMsg('Načtení se nezdařilo: ' + e.message); }
 }
 
 /* ---------- inicializace ---------- */
 function buildShell() {
   const tab = (id, ic, label) => el('button', { type: 'button', class: 'tab', id, 'aria-label': label, title: label,
-    onclick: () => nav(id === 'tabRev' ? lastTreeHash : id === 'tabDraw' ? '#/hromosvod' : '#/nastaveni') }, icon(ic));
+    onclick: () => nav(id === 'tabJobs' ? '#/zakazky' : id === 'tabRev' ? lastTreeHash : id === 'tabDraw' ? '#/hromosvod' : '#/nastaveni') }, icon(ic));
   $('#app').append(
-    el('header', { class: 'topbar' }, el('h1', { id: 'topTitle' }, 'Elektroinstalace'), el('div', { id: 'topActions' })),
+    el('header', { class: 'topbar' }, el('div', { class: 'ttl' }, el('h1', { id: 'topTitle' }, 'Zakázky'), el('div', { id: 'topSub', class: 'tsub' })), el('div', { id: 'topActions' })),
     el('main', { class: 'views' },
-      el('section', { id: 'shell', 'data-show': 'tree' },
+      el('section', { id: 'jobsView', hidden: true, 'aria-label': 'Zakázky' }),
+      el('section', { id: 'shell', 'data-show': 'tree', hidden: true },
         el('aside', { id: 'treePane', 'aria-label': 'Strom objektů' }, el('div', { id: 'treeScroll' })),
         el('section', { id: 'detailPane', 'aria-label': 'Detail položky' })),
       el('section', { id: 'drawView', hidden: true, 'aria-label': 'Hromosvod' },
-        el('div', { class: 'hbar' }, el('div', { class: 'seg', id: 'hromSeg', role: 'radiogroup', 'aria-label': 'Část karty Hromosvod' },
-          el('label', null, el('input', { type: 'radio', name: 'hrom', value: 'sketch', checked: true, onchange: () => showHromPane('sketch') }), el('span', null, 'Náčrt')),
-          el('label', null, el('input', { type: 'radio', name: 'hrom', value: 'svody', onchange: () => showHromPane('svody') }), el('span', { id: 'svodyTab' }, 'Svody (0)')))),
+        el('div', { id: 'hromEmpty', hidden: true }),
+        el('div', { class: 'hbar', id: 'hromBar', hidden: true },
+          el('div', { class: 'hrow' },
+            el('select', { id: 'hromSel', 'aria-label': 'Budova', onchange: e => { setHromBld(e.target.value); showHromosvod(); } }),
+            el('button', { type: 'button', class: 'btn', onclick: () => openAdd(null, 'hrom') }, '+ Budova'),
+            el('button', { type: 'button', class: 'btn', 'aria-label': 'Upravit budovu', onclick: () => hromBld && openBuilding(hromBld) }, 'Upravit')),
+          el('div', { class: 'seg', id: 'hromSeg', role: 'radiogroup', 'aria-label': 'Část karty Hromosvod' },
+            el('label', null, el('input', { type: 'radio', name: 'hrom', value: 'sketch', checked: true, onchange: () => showHromPane('sketch') }), el('span', null, 'Náčrt')),
+            el('label', null, el('input', { type: 'radio', name: 'hrom', value: 'svody', onchange: () => showHromPane('svody') }), el('span', { id: 'svodyTab' }, 'Svody (0)')))),
         el('div', { id: 'drawPane' }),
         el('div', { id: 'svodyPane', hidden: true })),
       el('section', { id: 'setView', hidden: true, 'aria-label': 'Nastavení' })),
     el('nav', { class: 'tabbar', 'aria-label': 'Hlavní navigace' },
-      tab('tabRev', 'outlet', 'Elektroinstalace'), tab('tabDraw', 'flash', 'Hromosvod'), tab('tabSet', 'gear', 'Nastavení')));
+      tab('tabJobs', 'clipboard', 'Zakázky'), tab('tabRev', 'outlet', 'Elektroinstalace'), tab('tabDraw', 'flash', 'Hromosvod'), tab('tabSet', 'gear', 'Nastavení')));
 }
 function wireDialogs() {
   $('#addForm').addEventListener('submit', submitAdd);
   $('#addCancel').addEventListener('click', () => $('#dlgAdd').close());
+  $('#addDelete').addEventListener('click', () => { const id = addEdit; $('#dlgAdd').close(); addEdit = null; if (id) deleteNode(id); });
+  $('#jobForm').addEventListener('submit', submitJob);
+  $('#jobCancel').addEventListener('click', () => $('#dlgJob').close());
+  $('#jobDelete').addEventListener('click', deleteJob);
   $('#bkClose').addEventListener('click', () => $('#dlgBackup').close());
   $('#bkCreate').addEventListener('click', () => createBackup(true));
   $('#bkCreateStruct').addEventListener('click', () => createBackup(false));
@@ -913,9 +1225,11 @@ async function init() {
   try {
     await openDB();
     await loadAll();
-    Draw.load(await reqP(db.transaction('drawings').objectStore('drawings').get('main')));
-    const sv = await reqP(db.transaction('drawings').objectStore('drawings').get('svody'));
-    if (sv) svody = { items: cleanSvody(sv.items), updatedAt: sv.updatedAt || 0 };
+    await migrate();
+    if (activeJob && !jobs.has(activeJob)) activeJob = null;
+    if (!activeJob && jobs.size === 1) activeJob = [...jobs.keys()][0];
+    try { localStorage.setItem('activeJob', activeJob || ''); } catch (e) {}
+    if (!activeJob && (!location.hash || location.hash === '#/')) location.hash = '#/zakazky';
     updateSvodyTab();
   } catch (e) {
     $('#treeScroll').append(el('div', { class: 'empty' }, el('p', { class: 'e1' }, 'Nepodařilo se otevřít úložiště: ' + (e && e.message || e)), el('p', null, 'V Safari nesmí být zapnutý soukromý režim.')));

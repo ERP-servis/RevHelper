@@ -52,10 +52,29 @@ async function suite(browser, cfg) {
   if (cfg.theme === 'dark') await page.evaluate(() => { localStorage.setItem('theme', 'dark'); });
   await page.reload();
   await page.waitForSelector('.tabbar');
-  check(`[${L}] prázdný stav`, await page.locator('#treeScroll .empty').isVisible());
-  check(`[${L}] spodní lišta má 3 ikonová tlačítka`, await page.locator('.tabbar .tab').count() === 3);
-  check(`[${L}] tlačítka v horní liště (Záloha, + Budova)`, await page.locator('#topActions button').count() === 2);
+  check(`[${L}] bez zakázky se začíná na kartě Zakázky (prázdný stav)`, (await page.textContent('#topTitle')) === 'Zakázky' && await page.locator('#jobsView .empty').isVisible());
+  check(`[${L}] spodní lišta má 4 ikonová tlačítka`, await page.locator('.tabbar .tab').count() === 4);
+  check(`[${L}] tlačítka v horní liště (Záloha, + Zakázka)`, await page.locator('#topActions button').count() === 2);
   if (cfg.theme === 'dark') check(`[${L}] data-theme=dark z localStorage`, await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark');
+  // karty bez vybrané zakázky
+  await page.click('#tabRev');
+  check(`[${L}] Elektroinstalace bez zakázky: výzva a žádné + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Není vybraná zakázka' }).isVisible() && await page.locator('#topActions .primary').count() === 0);
+  await page.click('#tabDraw');
+  check(`[${L}] Hromosvod bez zakázky: výzva`, await page.locator('#hromEmpty', { hasText: 'Není vybraná zakázka' }).isVisible());
+  // zakázka: elektroinstalace i hromosvod
+  await page.click('#tabJobs');
+  await page.click('#topActions .primary');
+  await page.fill('#jobCustomer', 'Test a.s.');
+  await page.fill('#jobAddress', 'Testovací 1, Brno');
+  await page.fill('#jobIco', '12345678');
+  await page.fill('#jobNumber', '2026/001');
+  await page.check('#jobHromosvod');
+  await page.click('#jobForm button[type=submit]');
+  await page.waitForFunction(() => !document.getElementById('dlgJob').open);
+  check(`[${L}] zakázka vytvořena a vybrána`, (await page.locator('.job.active .jname').textContent()) === 'Test a.s.' && (await page.locator('.job.active .tag').allTextContents()).join() === 'Elektroinstalace,Hromosvod');
+  await page.click('#tabRev');
+  check(`[${L}] strom zakázky je prázdný, v liště Záloha a + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Zatím tu nic není' }).isVisible() && await page.locator('#topActions button').count() === 2);
+  check(`[${L}] pod titulkem je název zakázky`, (await page.textContent('#topSub')) === 'Test a.s. · 2026/001', await page.textContent('#topSub'));
 
   // budova
   await page.click('#topActions .primary');
@@ -217,6 +236,21 @@ async function suite(browser, cfg) {
   await page.waitForTimeout(200);
   check(`[${L}] náčrt přežil reload`, await sc() === 1, await sc());
   check(`[${L}] volba barvy se pamatuje`, (await page.getAttribute('#drawView [aria-label="Barva: modrá"]', 'aria-pressed')) === 'true');
+  // více budov v Hromosvodu: každá má vlastní náčrt
+  check(`[${L}] Hromosvod: výběr budovy a tlačítko + Budova`, await page.locator('#hromSel').isVisible() && await page.locator('#hromBar .hrow .btn:has-text("+ Budova")').isVisible());
+  await page.click('#hromBar .hrow .btn:has-text("+ Budova")');
+  await addDialog(page, null, 'Budova B');
+  await page.waitForFunction(() => document.getElementById('hromSel').selectedOptions[0].textContent === 'Budova B');
+  check(`[${L}] nová budova z Hromosvodu má prázdný náčrt`, await sc() === 0, await sc());
+  await page.selectOption('#hromSel', { label: 'Budova A' });
+  await page.waitForFunction(() => Draw.data().strokes.length === 1);
+  check(`[${L}] přepnutí zpět: náčrt Budovy A zůstal`, await sc() === 1);
+  await page.selectOption('#hromSel', { label: 'Budova B' });
+  await page.click('#hromBar [aria-label="Upravit budovu"]');
+  await page.click('#addDelete');
+  await page.waitForFunction(() => document.getElementById('hromSel').options.length === 1);
+  await page.waitForFunction(() => Draw.data().strokes.length === 1);
+  check(`[${L}] smazání budovy B, zůstala Budova A s náčrtem`, await sc() === 1 && (await page.inputValue('#hromSel')) !== '');
 
   // nastavení
   await page.click('#tabSet');
@@ -283,8 +317,8 @@ async function suite(browser, cfg) {
   await backToTree(page);
   await page.click('#topActions .btn:not(.primary)');
   await page.waitForSelector('#dlgBackup[open]');
-  await page.waitForFunction(() => document.getElementById('bkInfo').textContent.includes('Položek: 3'));
-  check(`[${L}] info v záloze`, (await page.textContent('#bkInfo')).startsWith('Položek: 3, fotografií: 1.'), await page.textContent('#bkInfo'));
+  await page.waitForFunction(() => document.getElementById('bkInfo').textContent.includes('položek: 3'));
+  check(`[${L}] info v záloze`, (await page.textContent('#bkInfo')).startsWith('Zakázek: 1, položek: 3, fotografií: 1.'), await page.textContent('#bkInfo'));
   await page.click('#bkCreate');
   await page.waitForFunction(() => !document.getElementById('bkReady').hidden);
   const [dl1] = await Promise.all([page.waitForEvent('download'), page.click('#bkShare')]);
@@ -292,7 +326,7 @@ async function suite(browser, cfg) {
   await dl1.saveAs(bkPath);
   check(`[${L}] název souboru zálohy`, /^reviznik-zaloha-\d{4}-\d\d-\d\d\.json$/.test(dl1.suggestedFilename()), dl1.suggestedFilename());
   const bk = JSON.parse(fs.readFileSync(bkPath, 'utf8'));
-  check(`[${L}] záloha: formát`, bk.app === 'reviznik' && bk.version === 2 && bk.nodes.length === 3 && bk.photos.length === 1 && bk.photos[0].data.startsWith('data:image/jpeg;base64,') && bk.drawing.strokes.length === 1 && bk.settings.rated.includes('8'));
+  check(`[${L}] záloha: formát`, bk.app === 'reviznik' && bk.version === 3 && bk.jobs.length === 1 && bk.nodes.length === 3 && bk.nodes.find(n => n.type === 'building').jobId === bk.jobs[0].id && bk.photos.length === 1 && bk.photos[0].data.startsWith('data:image/jpeg;base64,') && bk.drawings.find(d => d.id.startsWith('sketch:')).strokes.length === 1 && bk.settings.rated.includes('8'));
   await page.click('#bkCreateStruct');
   await page.waitForFunction(() => document.getElementById('bkMsg').textContent.startsWith('Soubor je hotový'));
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('#bkShare')]);
@@ -310,13 +344,20 @@ async function suite(browser, cfg) {
   await p2.setInputFiles('#bkImport', bkPath);
   await p2.waitForFunction(() => document.getElementById('bkMsg').textContent.startsWith('Hotovo'));
   const msg = await p2.textContent('#bkMsg');
-  check(`[${L}] import do čistého profilu: zpráva`, msg.startsWith('Hotovo. Nových položek: 3, aktualizovaných: 0, ponechaných (místní je novější): 0, nových fotografií: 1.') && msg.includes('Nových voleb v seznamech:') && msg.includes('Náčrt byl nahrazen novějším.'), msg);
+  check(`[${L}] import do čistého profilu: zpráva`, msg.startsWith('Hotovo. Nových zakázek: 1, nových položek: 3, aktualizovaných: 0, ponechaných (místní je novější): 0, nových fotografií: 1.') && msg.includes('Nových voleb v seznamech:') && msg.includes('svodů z (novějšího) souboru: 1'), msg);
   await p2.click('#bkClose');
   const st2 = await p2.evaluate(async () => ({
-    lists: JSON.parse(localStorage.getItem('lists')), strokes: Draw.data().strokes.length,
-    names: [...nodes.values()].map(n => n.name).sort()
+    lists: JSON.parse(localStorage.getItem('lists')),
+    strokes: (await new Promise(r => { const t = db.transaction('drawings').objectStore('drawings').getAll(); t.onsuccess = () => r(t.result); })).filter(d => d.id.startsWith('sketch:')).map(d => d.strokes.length),
+    names: [...nodes.values()].map(n => n.name).sort(), jobs: [...jobs.values()].map(j => j.customer)
   }));
-  check(`[${L}] import: strom, seznamy, náčrt přeneseny`, st2.names.join() === 'Budova A,Obvod 1,RB1' && st2.lists.manufacturers.includes('Test2 s.r.o.') && st2.lists.rated.includes('7,5') && st2.strokes === 1, st2);
+  check(`[${L}] import: zakázka, strom, seznamy, náčrt přeneseny`, st2.names.join() === 'Budova A,Obvod 1,RB1' && st2.jobs.join() === 'Test a.s.' && st2.lists.manufacturers.includes('Test2 s.r.o.') && st2.lists.rated.includes('7,5') && st2.strokes.join() === '1', st2);
+  // zakázku je třeba vybrat, teprve potom se načte do karet
+  await p2.click('#tabRev');
+  check(`[${L}] import: bez vybrané zakázky je strom prázdný (výzva)`, await p2.locator('#treeScroll .empty', { hasText: 'Není vybraná zakázka' }).isVisible());
+  await p2.click('#tabJobs');
+  await p2.locator('.job-main', { hasText: 'Test a.s.' }).click();
+  await p2.waitForSelector('#treeScroll ul.tree');
   await p2.locator('#treeScroll .arrow:not(.ghost)').first().click();
   await p2.locator('#treeScroll .arrow:not(.ghost)').nth(1).click();
   await openNode(p2, 'Obvod 1');
@@ -329,7 +370,7 @@ async function suite(browser, cfg) {
   await p2.setInputFiles('#bkImport', `/tmp/struct-${L}.json`);
   await p2.waitForFunction(() => document.getElementById('bkMsg').textContent.startsWith('Hotovo'));
   const msg2 = await p2.textContent('#bkMsg');
-  check(`[${L}] opakovaný import nic nepřepíše`, msg2.startsWith('Hotovo. Nových položek: 0, aktualizovaných: 0, ponechaných (místní je novější): 3, nových fotografií: 0.'), msg2);
+  check(`[${L}] opakovaný import nic nepřepíše`, msg2.startsWith('Hotovo. Nových zakázek: 0, nových položek: 0, aktualizovaných: 0, ponechaných (místní je novější): 3, nových fotografií: 0.'), msg2);
   await p2.click('#bkClose');
   check(`[${L}] popis zůstal novější`, (await p2.locator('#detailPane textarea').inputValue()) === 'NOVĚJŠÍ POPIS');
   // neplatný soubor
@@ -359,9 +400,15 @@ async function suite(browser, cfg) {
   const cnt = await page.evaluate(async () => {
     const q = await new Promise(r => { const o = indexedDB.open('reviznik-db'); o.onsuccess = () => r(o.result); });
     const c = s => new Promise(r => { const t = q.transaction(s).objectStore(s).count(); t.onsuccess = () => r(t.result); });
-    return [await c('nodes'), await c('photos')];
+    return [await c('nodes'), await c('photos'), await c('drawings'), await c('jobs')];
   });
-  check(`[${L}] kaskádové smazání (uzly i fotky)`, cnt[0] === 0 && cnt[1] === 0, cnt);
+  check(`[${L}] kaskádové smazání (uzly, fotky i náčrt budovy; zakázka zůstává)`, cnt[0] === 0 && cnt[1] === 0 && cnt[2] === 0 && cnt[3] === 1, cnt);
+  // smazání zakázky
+  await page.click('#tabJobs');
+  await page.locator('.job .btn.small', { hasText: 'Upravit' }).click();
+  await page.click('#jobDelete');
+  await page.waitForFunction(() => !document.getElementById('dlgJob').open);
+  check(`[${L}] smazání zakázky`, await page.locator('#jobsView .empty').isVisible() && await page.evaluate(() => jobs.size === 0 && !localStorage.getItem('activeJob')));
   check(`[${L}] bez chyb v konzoli`, page.errors.length === 0, page.errors);
   await ctx.close();
 }

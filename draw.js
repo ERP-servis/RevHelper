@@ -9,6 +9,7 @@ const Draw = (() => {
 
   let canvas, ctx, wrap, hint;
   const btns = { tools: {}, colors: {}, widths: {}, undo: null, redo: null, fit: null, clear: null };
+  let curId = null;   // id záznamu v úložišti drawings (sketch:<budova>); null = žádná budova
   let strokes = [], updatedAt = 0, undo = [], redo = [];
   let view = { s: 1, x: 0, y: 0 };
   let prefs = { tool: 'pen', drawTool: 'pen', color: 'ink', width: 4 };
@@ -123,10 +124,10 @@ const Draw = (() => {
     if (!confirm('Smazat celý náčrt? Jde vrátit tlačítkem Zpět.')) return;
     commit([]);
   }
-  function data() { return { id: 'main', strokes, updatedAt }; }
+  function data() { return { id: curId, strokes, updatedAt }; }
   function saveNow() {
     clearTimeout(saveTimer); saveTimer = null;
-    if (!dirty || typeof db === 'undefined' || !db) return;
+    if (!dirty || !curId || typeof db === 'undefined' || !db) return;
     dirty = false;
     try {
       const tx = db.transaction('drawings', 'readwrite');
@@ -142,12 +143,17 @@ const Draw = (() => {
     if (visible && W) { if (needFit) { needFit = false; fit(); } }
     refreshBtns(); schedule();
   }
-  function mergeFrom(rec) {
-    if (rec && Array.isArray(rec.strokes) && (rec.updatedAt || 0) > updatedAt) {
-      load(rec); dirty = true; saveNow();
-      return true;
-    }
-    return false;
+  /* přepne na náčrt jiné budovy: rozpracovaný se uloží, pohled se vrátí na výchozí */
+  function open(id, rec) {
+    saveNow();
+    curId = id; view = { s: 1, x: 0, y: 0 };
+    load(rec);
+  }
+  /* odpojí náčrt bez uložení (budova byla smazána nebo se načítá znovu z databáze) */
+  function drop() {
+    clearTimeout(saveTimer); saveTimer = null; dirty = false;
+    curId = null; view = { s: 1, x: 0, y: 0 };
+    load(null);
   }
 
   /* ---------- zobrazení ---------- */
@@ -172,7 +178,7 @@ const Draw = (() => {
     if (needFit && W) { needFit = false; fit(); }
     schedule();
   }
-  function hide() { visible = false; }
+  function hide() { visible = false; saveNow(); }
   function redraw() { refreshColors(); schedule(); }
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
 
@@ -391,5 +397,5 @@ const Draw = (() => {
     eraseBase = null; lastErase = null;
   }
 
-  return { build, show, hide, load, data, mergeFrom, redraw };
+  return { build, show, hide, open, drop, save: saveNow, data, redraw };
 })();
