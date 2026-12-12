@@ -73,7 +73,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 42;
+const VERSION = 43;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
