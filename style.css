@@ -55,7 +55,7 @@ h1, h2, h3, p { margin: 0; }
 #treeScroll { flex: 1; overflow: auto; padding: 12px; }
 #detailPane { flex: 1; min-width: 0; overflow: auto; padding: 14px; }
 #drawView { display: flex; flex-direction: column; }
-#setView, #jobsView { overflow: auto; padding: 14px; }
+#setView, #jobsView, #protView { overflow: auto; padding: 14px; }
 #setView > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 
 .tabbar {
@@ -257,3 +257,31 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 #splash .sp-web { font-size: 15px; color: var(--muted); }
 #splash .sp-ver { font-size: 13px; color: var(--muted); margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) { #splash { transition: none; } }
+/* ---------- měřicí protokol ---------- */
+.jbtns { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.protdoc { background: #fff; color: #111; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; min-width: min-content; max-width: 1400px; margin: 0 auto; }
+.protdoc h2 { font-size: 18px; margin-bottom: 10px; }
+.protdoc h3 { font-size: 13px; margin: 14px 0 6px; }
+.protdoc table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.protdoc th, .protdoc td { border: 1px solid #555; padding: 3px 5px; text-align: left; vertical-align: top; }
+.protdoc th { background: #eceef1; font-weight: 600; }
+.protdoc th.grp { text-align: center; }
+.protdoc th.col, .protdoc td.val { text-align: center; white-space: nowrap; }
+.protdoc td.na { color: #999; }
+.protdoc .pname { min-width: 140px; font-weight: 600; }
+.protdoc .pparams { min-width: 200px; }
+.protdoc .pempty { color: #555; }
+@page { size: A4 landscape; margin: 10mm; }
+@media print {
+  html, body { background: #fff; height: auto; }
+  #app { display: block; height: auto; }
+  .topbar, .tabbar, #splash, dialog { display: none !important; }
+  .views { display: block; }
+  .views > section { display: none !important; }
+  .views > #protView { display: block !important; overflow: visible; padding: 0; }
+  .protdoc { border: 0; padding: 0; max-width: none; min-width: 0; }
+  .protdoc table { font-size: 8.5pt; }
+  .protdoc tr { page-break-inside: avoid; }
+  .protdoc .ptable { page-break-inside: auto; }
+  .protdoc h3 { page-break-after: avoid; }
+}

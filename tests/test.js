@@ -420,6 +420,11 @@ async function suite(browser, cfg) {
   await page.click('#jobDelete');
   await page.waitForFunction(() => !document.getElementById('dlgJob').open);
   check(`[${L}] smazání zakázky`, await page.locator('#jobsView .empty').isVisible() && await page.evaluate(() => jobs.size === 0 && !localStorage.getItem('activeJob')));
+  // ukázková zakázka a měřicí protokol
+  await page.click('#tabSet');
+  await page.click('#demoBtn');
+  await page.waitForSelector('#protView table');
+  check(`[${L}] protokol ukázkové zakázky: 6 přístrojů, 16 sloupců, bez údajů o zákazníkovi`, await page.locator('#protView tbody tr').count() === 6 && await page.locator('#protView tbody tr').first().locator('td').count() === 16 && !/Ukázkový zákazník/.test(await page.textContent('.protdoc')));
   check(`[${L}] bez chyb v konzoli`, page.errors.length === 0, page.errors);
   await ctx.close();
 }
