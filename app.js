@@ -65,10 +65,8 @@ const SPD_TYPES = ['Typ 1', 'Typ 1+2', 'Typ 2', 'Typ 3'];
 /* pole a měřené hodnoty podle druhu přístroje (skrytá pole si drží uloženou hodnotu) */
 const POLES = ['1P', '1P+N', '2P', '3P', '3P+N', '4P'];
 const RCD_VER = ['Nezpožděný', 'Selektivní (S)'];
-const UTEST = ['250', '500', '1000'];
-const OKBAD = ['OK', 'Vadná'];
-const CIRC_MEAS = ['utest', 'riso', 'rpe', 'zs', 'ik', 'polarity'];
-const RCD_MEAS = ['iDelta', 'tTrip', 't5', 'noTrip', 'ub', 'testBtn'];
+const CIRC_MEAS = ['riso', 'rpe', 'zs'];
+const RCD_MEAS = ['tTrip', 't5', 'noTrip', 'ub', 'testBtn'];
 const DEVICE_LAYOUT = {
   mcb:   { prot: ['mfr', 'char', 'rated', 'poles', 'icn', 'cable'], meas: CIRC_MEAS },
   rcd:   { prot: ['mfr', 'rcdType', 'rated', 'rcdIn', 'poles', 'rcdVer'], meas: RCD_MEAS },
@@ -78,7 +76,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 27;
+const VERSION = 28;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -146,7 +144,7 @@ function putNode(n) {
   tx.objectStore('nodes').put(n);
   return txDone(tx);
 }
-const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', iDelta: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', ik: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '' });
+const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '' });
 function normalizeNode(x) {
   const n = {
     id: String(x.id), parentId: x.parentId == null ? null : String(x.parentId), type: x.type,
@@ -280,29 +278,20 @@ function tripCurrent(d) {   // Ia [A] pro jistič / jistič-chránič, nebo null
 }
 function limitHint(key, d) {
   const kind = d.kind, mcbLike = kind === 'mcb' || kind === 'rcbo';
-  if (key === 'riso') return 'min. ' + (String(d.utest) === '250' ? '0,5' : '1,0') + ' MΩ' + (d.utest ? '' : ' (při 500 V)');
+  if (key === 'riso') return 'min. 1,0 MΩ';
   if (key === 'zs') {
     if (mcbLike) {
       const Ia = tripCurrent(d);
       if (!Ia) return 'Max. Zs se dopočítá z charakteristiky (B, C, D) a jmenovitého proudu.';
       const z = 230 / Ia;
-      return 'max. ' + fmtN(z * 2 / 3, 2) + ' Ω (2/3 × 230 V / ' + fmtN(Ia, 0) + ' A, s ohledem na oteplení vodičů)';
+      return 'max. ' + fmtN(z * 2 / 3, 2) + ' Ω';
     }
     if (kind === 'fuse') return 'max. Zs = 230 V / Ia; Ia (0,4 s) podle časoproudové charakteristiky pojistky';
     return '';
   }
-  if (key === 'ik') {
-    const Ia = mcbLike ? tripCurrent(d) : null, icn = numOf(d.icn);
-    const parts = [];
-    if (Ia) parts.push('min. ' + fmtN(Ia / 1000, 3) + ' kA (Ia)');
-    if (icn) parts.push('max. ' + fmtN(icn, 1) + ' kA (Icn)');
-    return parts.join(', ');
-  }
-  if (key === 'iDelta') { const n = numOf(d.rcdIn); return n ? '0,5–1,0× IΔn = ' + fmtN(n * 0.5, 1) + '–' + fmtN(n, 1) + ' mA' : '0,5–1,0× IΔn'; }
   if (key === 'tTrip') return String(d.rcdVer).startsWith('Selektivní') ? 'max. 500 ms (min. 130 ms)' : 'max. 300 ms';
   if (key === 't5') return String(d.rcdVer).startsWith('Selektivní') ? 'max. 150 ms (min. 50 ms)' : 'max. 40 ms';
   if (key === 'ub') return 'max. 50 V';
-  if (key === 'spdCond') return /^Typ 1/.test(String(d.spdType)) ? 'min. 16 mm² Cu' : d.spdType === 'Typ 2' ? 'min. 6 mm² Cu' : '';
   return '';
 }
 /* ---------- souhrn ---------- */
@@ -695,13 +684,9 @@ function renderDetail() {
       spdCond: () => num('spdCond', 'Průřez přívodu [mm²]', 'Průřez přívodu SPD'),
       fuseType: () => field('Typ pojistky', inp('fuseType', 'Typ pojistky', { placeholder: 'např. gG' })),
       fuseSize: () => field('Velikost', inp('fuseSize', 'Velikost pojistky', { placeholder: 'např. D02, NH00' })),
-      utest: () => field('Zkušební napětí [V]', sel('utest', 'Zkušební napětí', UTEST)),
       riso: () => num('riso', 'Riso [MΩ]', 'Riso'),
       rpe: () => num('rpe', 'Rpe [Ω]', 'Rpe'),
       zs: () => num('zs', 'Zs [Ω]', 'Zs'),
-      ik: () => num('ik', 'Ik [kA]', 'Zkratový proud Ik'),
-      polarity: () => field('Polarita', sel('polarity', 'Polarita', OKBAD)),
-      iDelta: () => num('iDelta', 'IΔ [mA]', 'Vybavovací proud IΔ'),
       tTrip: () => num('tTrip', 't při 1× IΔn [ms]', 'Vybavovací čas t'),
       t5: () => num('t5', 't při 5× IΔn [ms]', 'Vybavovací čas t při 5× IΔn'),
       noTrip: () => field('Při 0,5× IΔn', sel('noTrip', 'Zkouška 0,5× IΔn', ['OK', 'Vybavil'])),
@@ -710,7 +695,7 @@ function renderDetail() {
       indic: () => field('Indikace SPD', sel('indic', 'Indikace SPD', ['OK', 'Vadná']))
     };
     // u měřených hodnot se pod polem ukazuje mezní (nejvyšší / nejnižší přípustná) hodnota, počítaná z parametrů přístroje
-    ['riso', 'zs', 'ik', 'iDelta', 'tTrip', 't5', 'ub', 'spdCond'].forEach(k => {
+    ['riso', 'zs', 'tTrip', 't5', 'ub'].forEach(k => {
       const f = FIELDS[k];
       FIELDS[k] = () => { const x = f(); x.append(el('div', { class: 'lim', 'data-lim': k })); return x; };
     });
@@ -1310,8 +1295,8 @@ async function importFile(file) {
 /* ---------- měřicí protokol (tisk / uložení do PDF) ---------- */
 const KIND_SHORT = { mcb: 'Jistič', rcd: 'RCD', rcbo: 'RCBO', spd: 'SPD', fuse: 'Pojistka', other: 'Jiný' };
 const PROT_GROUPS = [
-  ['Obvod / přívod', [['utest', 'U zk. [V]'], ['riso', 'Riso [MΩ]'], ['rpe', 'Rpe [Ω]'], ['zs', 'Zs [Ω]'], ['ik', 'Ik [kA]'], ['polarity', 'Polarita']]],
-  ['Chránič', [['iDelta', 'IΔ [mA]'], ['tTrip', 't 1×IΔn [ms]'], ['t5', 't 5×IΔn [ms]'], ['noTrip', '0,5×IΔn'], ['ub', 'Ub [V]'], ['testBtn', 'TEST']]],
+  ['Obvod / přívod', [['riso', 'Riso [MΩ]'], ['rpe', 'Rpe [Ω]'], ['zs', 'Zs [Ω]']]],
+  ['Chránič', [['tTrip', 't 1×IΔn [ms]'], ['t5', 't 5×IΔn [ms]'], ['noTrip', '0,5×IΔn'], ['ub', 'Ub [V]'], ['testBtn', 'TEST']]],
   ['SPD', [['indic', 'Indikace']]]
 ];
 function deviceParams(d) {
@@ -1369,12 +1354,12 @@ async function createDemo() {
     const b = mk(null, 'building', 'Administrativní budova', { jobId: 'demo' });
     const r = mk(b.id, 'board', 'RB1 – hlavní rozvaděč');
     const dev = (name, o) => mk(r.id, 'circuit', name, { device: Object.assign(newDevice(), o) });
-    dev('F1 – Zásuvky kancelář', { kind: 'mcb', manufacturer: 'ABB', characteristic: 'B', rated: '16', poles: '1P', icn: '6', cable: 'CYKY 3×2,5', utest: '500', riso: '>200', rpe: '0,32', zs: '0,85', ik: '0,27', polarity: 'OK' });
-    dev('FI1 – Chránič zásuvek', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '40', rcdIn: '30', poles: '2P', rcdVer: 'Nezpožděný', iDelta: '22', tTrip: '18', t5: '9', noTrip: 'OK', ub: '4,8', testBtn: 'OK' });
-    dev('FA1 – Osvětlení', { kind: 'rcbo', manufacturer: 'Eaton', characteristic: 'B', rcdType: 'A', rated: '10', rcdIn: '30', poles: '1P+N', icn: '10', rcdVer: 'Nezpožděný', cable: 'CYKY 3×1,5', utest: '500', riso: '350', rpe: '0,41', zs: '0,92', ik: '0,25', polarity: 'OK', iDelta: '21', tTrip: '24', t5: '11', noTrip: 'OK', ub: '6,2', testBtn: 'OK' });
+    dev('F1 – Zásuvky kancelář', { kind: 'mcb', manufacturer: 'ABB', characteristic: 'B', rated: '16', poles: '1P', icn: '6', cable: 'CYKY 3×2,5', riso: '>200', rpe: '0,32', zs: '0,85' });
+    dev('FI1 – Chránič zásuvek', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '40', rcdIn: '30', poles: '2P', rcdVer: 'Nezpožděný', tTrip: '18', t5: '9', noTrip: 'OK', ub: '4,8', testBtn: 'OK' });
+    dev('FA1 – Osvětlení', { kind: 'rcbo', manufacturer: 'Eaton', characteristic: 'B', rcdType: 'A', rated: '10', rcdIn: '30', poles: '1P+N', icn: '10', rcdVer: 'Nezpožděný', cable: 'CYKY 3×1,5', riso: '350', rpe: '0,41', zs: '0,92', tTrip: '24', t5: '11', noTrip: 'OK', ub: '6,2', testBtn: 'OK' });
     dev('SPD1 – Přepěťová ochrana', { kind: 'spd', manufacturer: 'DEHN', spdType: 'Typ 2', uc: '275', up: '1,5', spdIn: '20', spdCond: '16', spdFuse: 'gG 50 A', rpe: '0,12', indic: 'OK' });
-    dev('P1 – Pojistka bojler', { kind: 'fuse', manufacturer: 'OEZ', fuseType: 'gG', fuseSize: 'D02', rated: '25', cable: 'CYKY 5×4', utest: '500', riso: '180', rpe: '0,28', zs: '0,60', ik: '0,38', polarity: 'OK' });
-    dev('X1 – Zásuvkový okruh sklad', { kind: 'other', rated: '16', poles: '1P', cable: 'CYKY 3×2,5', utest: '500', riso: '95', rpe: '0,55', zs: '1,10', ik: '0,21', polarity: 'OK' });
+    dev('P1 – Pojistka bojler', { kind: 'fuse', manufacturer: 'OEZ', fuseType: 'gG', fuseSize: 'D02', rated: '25', cable: 'CYKY 5×4', riso: '180', rpe: '0,28', zs: '0,60' });
+    dev('X1 – Zásuvkový okruh sklad', { kind: 'other', rated: '16', poles: '1P', cable: 'CYKY 3×2,5', riso: '95', rpe: '0,55', zs: '1,10' });
     list.forEach(n => { if (n.type === 'circuit') n.device = normalizeNode(n).device; });
     const tx = db.transaction(['nodes', 'jobs'], 'readwrite');
     list.forEach(n => tx.objectStore('nodes').put(n));
