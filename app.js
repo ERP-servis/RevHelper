@@ -61,7 +61,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 22;
+const VERSION = 23;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -310,7 +310,7 @@ function route(force) {
     lastTreeHash = key;
     try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
     const blocked = !!gate('elektro');
-    if (!blocked) act.append(el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'tree') }, '+ Budova'));
+    if (!blocked) act.append(el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'building', 'tree') }, '+ Budova'));
     selId = blocked ? null : r.id;
     if (selId && nodes.has(selId) && rootJob(nodes.get(selId)) !== activeJob) selId = null;
     if (selId && nodes.has(selId)) {
@@ -394,7 +394,7 @@ async function showHromosvod() {
     showEmpty(el('div', { class: 'empty' }, icon('building', 'big'),
       el('p', { class: 'e1' }, 'Zatím tu není žádná budova.'),
       el('p', null, 'Přidej budovu, pro kterou chceš zakreslit hromosvod a zapsat svody.'),
-      el('button', { type: 'button', class: 'btn primary', style: 'margin-top:14px', onclick: () => openAdd(null, 'hrom') }, '+ Budova')));
+      el('button', { type: 'button', class: 'btn primary', style: 'margin-top:14px', onclick: () => openAdd(null, 'building', 'hrom') }, '+ Budova')));
     return;
   }
   pickHromBld(list);
@@ -485,7 +485,7 @@ function treeItem(n, cm) {
   row.append(rowMain(n));
   const pc = photoCounts.get(n.id) || 0;
   if (pc > 0) row.append(el('span', { class: 'badge', title: 'Počet fotografií' }, icon('camera'), String(pc)));
-  if (n.type !== 'circuit') row.append(el('button', { type: 'button', class: 'addbtn', 'aria-label': 'Přidat do: ' + n.name, onclick: () => openAdd(n.id, 'tree') }, '+'));
+  if (n.type === 'building') row.append(el('button', { type: 'button', class: 'addbtn', 'aria-label': 'Přidat do: ' + n.name, title: 'Přidat rozvaděč', onclick: () => openAdd(n.id, 'board', 'tree') }, '+'));
   li.append(row);
   if (open) { const ul = el('ul'); kids.forEach(k => ul.append(treeItem(k, cm))); li.append(ul); }
   return li;
@@ -631,10 +631,35 @@ function renderDetail() {
   box.append(el('div', { class: 'panel' }, field('Popis', ta), savedEl));
 
   if (n.type !== 'circuit') {
-    const kids = (childMap().get(n.id) || []);
-    box.append(el('section', null,
-      el('div', { class: 'sec-head' }, el('h3', null, 'Obsah'), el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'detail') }, '+ Přidat')),
-      kids.length ? el('ul', { class: 'clist' }, kids.map(k => el('li', null, el('div', { class: 'row' }, rowMain(k))))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.')));
+    const isBoard = n.type === 'board';
+    const content = el('div');
+    const fillKids = () => {
+      const kids = childMap().get(n.id) || [];
+      content.textContent = '';
+      content.append(kids.length ? el('ul', { class: 'clist' }, kids.map(k => el('li', null, el('div', { class: 'row' }, rowMain(k))))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.'));
+    };
+    fillKids();
+    const head = el('div', { class: 'sec-head' }, el('h3', null, 'Obsah'),
+      el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'board', 'tree') }, isBoard ? '+ Podrozvaděč' : '+ Rozvaděč'));
+    const sec = el('section', null, head);
+    if (isBoard) {
+      // rychlé přidávání obvodů za sebou: napsat název, Enter, pole zůstane pro další
+      const inp = el('input', { type: 'text', 'aria-label': 'Název nového obvodu', placeholder: 'Nový obvod: název a Enter', autocomplete: 'off', enterkeyhint: 'done' });
+      let busy = false;
+      const addCircuit = async e => {
+        e.preventDefault();
+        const name = inp.value.trim();
+        if (!name || busy) { inp.focus(); return; }
+        busy = true;
+        const c = await createNode(n.id, 'circuit', name);
+        busy = false;
+        if (c) { inp.value = ''; fillKids(); renderTree(); }
+        inp.focus();
+      };
+      sec.append(el('form', { class: 'quickadd', onsubmit: addCircuit }, inp, el('button', { type: 'submit', class: 'btn' }, '+ Obvod')));
+    }
+    sec.append(content);
+    box.append(sec);
   }
 
   const status = el('span', { class: 'pstatus', id: 'photoStatus', 'aria-live': 'polite' });
@@ -651,20 +676,31 @@ function renderDetail() {
 }
 
 /* ---------- přidání a smazání položky ---------- */
-/* addMode: 'tree' | 'detail' | 'hrom' (budova přidaná z karty Hromosvod); addEdit = id budovy při přejmenování */
-let addParent = null, addMode = 'tree', addEdit = null;
-function openAdd(parentId, mode) {
+/* Typ nové položky se nevybírá, vyplývá z místa: do budovy rozvaděč, do rozvaděče obvod nebo podrozvaděč.
+   addMode: 'tree' (po přidání se položka otevře) | 'hrom' (budova přidaná z karty Hromosvod, zůstane se na ní);
+   addEdit = id budovy při přejmenování */
+let addParent = null, addType = 'building', addMode = 'tree', addEdit = null;
+function openAdd(parentId, type, mode) {
   flush();
-  addParent = parentId; addMode = mode; addEdit = null;
+  addParent = parentId; addType = type; addMode = mode || 'tree'; addEdit = null;
   const p = parentId ? nodes.get(parentId) : null;
-  const types = !p ? ['building'] : p.type === 'building' ? ['board'] : ['board', 'circuit'];
-  const sel = $('#addType'); sel.textContent = '';
-  types.forEach(t => sel.append(el('option', { value: t }, TYPE_NAME[t])));
-  $('#addTitle').textContent = p ? 'Nová položka' : 'Nová budova';
-  $('#addTypeFld').hidden = false; $('#addDelete').hidden = true; $('#addOk').textContent = 'Přidat';
+  $('#addTitle').textContent = type === 'building' ? 'Nová budova' : type === 'circuit' ? 'Nový obvod' : (p && p.type === 'board' ? 'Nový podrozvaděč' : 'Nový rozvaděč');
+  $('#addName').placeholder = type === 'building' ? 'např. Rodinný dům' : type === 'circuit' ? 'např. Obvod 12 – zásuvky' : 'např. RB1';
+  $('#addDelete').hidden = true; $('#addOk').textContent = 'Přidat';
   $('#addName').value = '';
   $('#dlgAdd').showModal();
   $('#addName').focus();
+}
+/* vytvoří a uloží uzel; vrací ho (nebo null při chybě) */
+async function createNode(parentId, type, name) {
+  const now = Date.now();
+  const n = { id: uuid(), parentId, type, name, description: '', createdAt: now, updatedAt: now };
+  if (type === 'circuit') n.device = newDevice();
+  if (type === 'building') n.jobId = activeJob;
+  nodes.set(n.id, n);
+  try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return null; }
+  if (parentId) { expanded.add(parentId); saveExpanded(); }
+  return n;
 }
 function openBuilding(id) {
   const n = nodes.get(id);
@@ -672,7 +708,8 @@ function openBuilding(id) {
   flush();
   addEdit = id; addParent = n.parentId; addMode = 'hrom';
   $('#addTitle').textContent = 'Budova';
-  $('#addTypeFld').hidden = true; $('#addDelete').hidden = false; $('#addOk').textContent = 'Uložit';
+  $('#addName').placeholder = 'Název budovy';
+  $('#addDelete').hidden = false; $('#addOk').textContent = 'Uložit';
   $('#addName').value = n.name;
   $('#dlgAdd').showModal();
   $('#addName').focus();
@@ -688,17 +725,11 @@ async function submitAdd(e) {
     refreshView();
     return;
   }
-  const type = $('#addType').value, now = Date.now();
-  const n = { id: uuid(), parentId: addParent, type, name, description: '', createdAt: now, updatedAt: now };
-  if (type === 'circuit') n.device = newDevice();
-  if (type === 'building') n.jobId = activeJob;
-  nodes.set(n.id, n);
-  try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return; }
-  if (addParent) { expanded.add(addParent); saveExpanded(); }
+  const n = await createNode(addParent, addType, name);
+  if (!n) return;
   $('#dlgAdd').close();
   if (addMode === 'hrom') { setHromBld(n.id); showHromosvod(); }
-  else if (addMode === 'tree' && wide()) go(n.id);
-  else refreshView();
+  else go(n.id);   // nová položka se hned otevře v detailu
 }
 function alertMsg(t) { const s = $('#photoStatus'); if (s) s.textContent = t; }
 
@@ -1175,7 +1206,7 @@ function buildShell() {
         el('div', { class: 'hbar', id: 'hromBar', hidden: true },
           el('div', { class: 'hrow' },
             el('select', { id: 'hromSel', 'aria-label': 'Budova', onchange: e => { setHromBld(e.target.value); showHromosvod(); } }),
-            el('button', { type: 'button', class: 'btn', onclick: () => openAdd(null, 'hrom') }, '+ Budova'),
+            el('button', { type: 'button', class: 'btn', onclick: () => openAdd(null, 'building', 'hrom') }, '+ Budova'),
             el('button', { type: 'button', class: 'btn', 'aria-label': 'Upravit budovu', onclick: () => hromBld && openBuilding(hromBld) }, 'Upravit')),
           el('div', { class: 'seg', id: 'hromSeg', role: 'radiogroup', 'aria-label': 'Část karty Hromosvod' },
             el('label', null, el('input', { type: 'radio', name: 'hrom', value: 'sketch', checked: true, onchange: () => showHromPane('sketch') }), el('span', null, 'Náčrt')),

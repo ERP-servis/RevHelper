@@ -35,7 +35,6 @@ async function openNode(page, name) {
   await page.waitForFunction(n => { const i = document.querySelector('#detailPane input[aria-label="Název"]'); return i && i.value === n; }, name);
 }
 async function addDialog(page, type, name) {
-  if (type) await page.selectOption('#addType', type);
   await page.fill('#addName', name);
   await page.press('#addName', 'Enter');
   await page.waitForFunction(() => !document.getElementById('dlgAdd').open);
@@ -76,20 +75,30 @@ async function suite(browser, cfg) {
   check(`[${L}] strom zakázky je prázdný, v liště jen + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Zatím tu nic není' }).isVisible() && await page.locator('#topActions button').count() === 1);
   check(`[${L}] pod titulkem je název zakázky`, (await page.textContent('#topSub')) === 'Test a.s. · 2026/001', await page.textContent('#topSub'));
 
-  // budova
+  // budova (po vytvoření se hned otevře, typ se nevybírá)
   await page.click('#topActions .primary');
-  check(`[${L}] nová budova: v selectu jen Budova`, (await page.locator('#addType option').allTextContents()).join() === 'Budova');
+  check(`[${L}] nová budova: dialog bez výběru typu`, (await page.textContent('#addTitle')) === 'Nová budova' && await page.locator('#addType').count() === 0);
   await addDialog(page, null, 'Budova A');
-  // rozvaděč do budovy
-  await page.click('.addbtn[aria-label="Přidat do: Budova A"]');
-  check(`[${L}] do budovy lze přidat jen Rozvaděč`, (await page.locator('#addType option').allTextContents()).join() === 'Rozvaděč');
+  check(`[${L}] nová budova se otevřela v detailu`, (await page.locator('#detailPane .dhead h2').textContent()) === 'Budova');
+  // rozvaděč z detailu budovy
+  await page.click('#detailPane .sec-head .btn.small:has-text("+ Rozvaděč")');
+  check(`[${L}] do budovy se přidává Rozvaděč`, (await page.textContent('#addTitle')) === 'Nový rozvaděč');
   await addDialog(page, null, 'RB1');
-  if (!narrow(page)) check(`[${L}] široké: po „+“ ve stromu se položka otevřela`, await page.locator('#detailPane .dhead h2').textContent() === 'Rozvaděč');
-  await openNode(page, 'RB1');
-  await page.click('#detailPane .sec-head .btn.small:has-text("Přidat")');
-  check(`[${L}] do rozvaděče lze Rozvaděč i Obvod`, (await page.locator('#addType option').allTextContents()).join() === 'Rozvaděč,Obvod');
-  await addDialog(page, 'circuit', 'Obvod 1');
+  check(`[${L}] nový rozvaděč se otevřel v detailu`, (await page.locator('#detailPane .dhead h2').textContent()) === 'Rozvaděč');
+  // rychlé přidání obvodů za sebou
+  await page.fill('.quickadd input', 'Obvod 1');
+  await page.press('.quickadd input', 'Enter');
+  await page.waitForSelector('#detailPane .clist .rname');
   check(`[${L}] obsah rozvaděče obsahuje Obvod 1`, await page.locator('#detailPane .clist .rname', { hasText: 'Obvod 1' }).count() === 1);
+  check(`[${L}] po přidání obvodu je pole prázdné a aktivní`, await page.evaluate(() => document.querySelector('.quickadd input').value === '' && document.activeElement === document.querySelector('.quickadd input')));
+  // „+“ u budovy ve stromu přidává rozvaděč
+  await backToTree(page);
+  await page.click('.addbtn[aria-label="Přidat do: Budova A"]');
+  check(`[${L}] „+“ u budovy ve stromu: Nový rozvaděč`, (await page.textContent('#addTitle')) === 'Nový rozvaděč');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('dlgAdd').open);
+  await openNode(page, 'RB1');
+  check(`[${L}] rozvaděč má podrozvaděč v nabídce`, await page.locator('#detailPane .sec-head .btn.small:has-text("+ Podrozvaděč")').count() === 1);
   await page.click('#detailPane .clist .row-main');
   await page.waitForSelector('#detailPane [aria-label="Riso"]');
   check(`[${L}] obvod nemá sekci Obsah`, await page.locator('#detailPane .sec-head h3:has-text("Obsah")').count() === 0);

@@ -11,10 +11,10 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v3 (stores nodes, photos+index nodeId, drawings, jobs). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v22. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v23. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
-## Změny proti původnímu zadání (verze 6 až 22)
+## Změny proti původnímu zadání (verze 6 až 23)
 - Karta „Kreslení“ je přejmenovaná na **Hromosvod** (titulek, `aria-label` záložky, hash `#/hromosvod`; starý `#/kresleni` funguje jako alias). Obsahuje přepínač **Náčrt / Svody (n)**.
 - Náčrt (půdorys budovy, vedení hromosvodu na střeše, pozice svodů) má nástroje **Pero** (volný pohyb), **Úsečka** (tažení od bodu k bodu, přichytává se ke koncům existujících čar a k úhlům po 45°), Guma, Posun. Úsečka je tah se dvěma body, takže guma, zpět/znovu i záloha fungují beze změny. Volba barvy/tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečku).
 - **Seznam svodů**: pořadové číslo + zemní odpor [Ω] (volný text), v `drawings` pod id `svody` ({items:[{id,no,r}], updatedAt}), bez změny verze DB. Záloha má klíč `svody`; při načtení vyhrává novější `updatedAt` (stejně jako náčrt).
@@ -31,7 +31,8 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - **Hromosvod po budovách (v18):** v kartě je výběr budovy (`#hromSel`), „+ Budova“ a „Upravit“ (přejmenovat nebo smazat budovu). Budovy jsou tytéž uzly jako ve stromu. Náčrt a svody jsou po budovách: `drawings` id `sketch:<budovaId>` a `svody:<budovaId>`. `Draw.open(id, rec)` přepíná náčrt, `Draw.drop()` ho zahodí bez uložení. Smazání budovy nebo zakázky (`purge()`) maže i tyto záznamy a fotky.
 - **Migrace (v18):** `migrate()` (při startu i po importu) přiřadí budovy bez `jobId` do zakázky `legacy` („Původní data“) a starý jediný náčrt (`main`) a svody (`svody`) přesune k první budově. Záloha verze 3 má klíče `jobs` a `drawings` (všechny záznamy náčrtů a svodů); starší klíče `drawing` a `svody` import dál čte. Jediná existující zakázka se při startu vybere sama; aplikace se vždy spouští na kartě Zakázky (od v22).
 
-## Rozhodnutí tam, kde zadání mlčelo- „+ Přidat“ v detailu položku jen vloží do seznamu Obsah (neotevře ji). „+ Budova“ a „+“ ve stromu: široké rozložení položku otevře, úzké jen překreslí strom.
+## Rozhodnutí tam, kde zadání mlčelo
+- **Tvorba stromu (v23):** typ nové položky se nevybírá (do budovy rozvaděč, do rozvaděče obvod nebo podrozvaděč). V detailu budovy je „+ Rozvaděč“, v detailu rozvaděče „+ Podrozvaděč“ a pole „Nový obvod: název a Enter“ (`.quickadd`) pro rychlé přidávání obvodů za sebou; ty se jen přidají do seznamu Obsah a pole zůstane aktivní. Ostatní nové položky (budova, rozvaděč přes dialog, „+“ u budovy ve stromu) se po vytvoření hned otevřou v detailu (`go()`), kromě budovy přidané z Hromosvodu.
 - `lastTreeHash` se navíc drží v `sessionStorage` (přežije reload).
 - Foto se ukládá k položce, u které se stiskl „Vyfotit“ / „Z galerie“ (fallback na otevřený detail).
 - Šipky v prohlížeči fotek jsou na krajích neaktivní. Fit náčrtu je omezen na měřítko max. 3.
