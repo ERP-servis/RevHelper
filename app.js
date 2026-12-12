@@ -61,11 +61,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Přístroj' };
 const DEVICE_KINDS = [['mcb', 'Jistič'], ['rcd', 'Chránič (RCD)'], ['rcbo', 'Jistič-chránič (RCBO)'], ['spd', 'Přepěťová ochrana (SPD)'], ['fuse', 'Pojistka'], ['other', 'Jiný přístroj']];
-const SPD_TYPES = ['Typ 1', 'Typ 1+2', 'Typ 2', 'Typ 3'];
 /* pole a měřené hodnoty podle druhu přístroje (skrytá pole si drží uloženou hodnotu) */
-const POLES = ['1P', '1P+N', '2P', '3P', '3P+N', '4P'];
-const RCD_VER = ['Nezpožděný', 'Selektivní (S)'];
-const UTEST = ['250', '500', '1000'];
 const CIRC_MEAS = ['utest', 'riso', 'rpe', 'zs'];
 const RCD_MEAS = ['iDelta', 'tTrip', 't5', 'noTrip', 'ub', 'testBtn'];
 const DEVICE_LAYOUT = {
@@ -77,7 +73,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 31;
+const VERSION = 32;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -241,7 +237,15 @@ const LIST_DEFS = {
   manufacturers: { title: 'Výrobci', sort: 'alpha', hint: 'Nabídka u pole Výrobce. Řazeno abecedně.', def: ['ABB', 'Eaton', 'Hager', 'Legrand', 'OEZ', 'Schneider Electric', 'Siemens'] },
   characteristics: { title: 'Charakteristiky jističů', sort: 'none', hint: 'Nabídka u jističe. Pořadí podle zadání.', def: ['B', 'C', 'D'] },
   rated: { title: 'Jmenovité proudy [A]', sort: 'num', hint: 'Nabídka u pole Jmenovitý proud. Řazeno číselně.', def: ['6', '10', '13', '16', '20', '25', '32', '40', '50', '63'] },
+  poles: { title: 'Počet pólů', sort: 'none', hint: 'Nabídka u pole Počet pólů. Pořadí podle zadání.', def: ['1P', '1P+N', '2P', '3P', '3P+N', '4P'] },
+  icn: { title: 'Zkratová odolnost Icn [kA]', sort: 'num', hint: 'Nabídka u pole Icn. Řazeno číselně.', def: ['3', '4,5', '6', '10', '15', '25'] },
   rcdTypes: { title: 'Typy chrániče', sort: 'none', hint: 'Nabídka u jističe-chrániče. Pořadí podle zadání.', def: ['AC', 'A', 'F', 'B'] },
+  rcdVer: { title: 'Provedení chrániče', sort: 'none', hint: 'Nabídka u pole Provedení. Mezní časy se řídí slovem „Selektivní“ na začátku položky, nepřejmenovávej ji. Pořadí podle zadání.', def: ['Nezpožděný', 'Selektivní (S)'] },
+  utest: { title: 'Zkušební napětí Riso [V]', sort: 'num', hint: 'Nabídka u pole Zkušební napětí. Mez Riso se u 250 V snižuje na 0,5 MΩ. Řazeno číselně.', def: ['250', '500', '1000'] },
+  spdTypes: { title: 'Typy přepěťové ochrany', sort: 'none', hint: 'Nabídka u pole Typ SPD. Pořadí podle zadání.', def: ['Typ 1', 'Typ 1+2', 'Typ 2', 'Typ 3'] },
+  spdFuses: { title: 'Předřazené jištění SPD', sort: 'none', hint: 'Nabídka u pole Předřazená pojistka přepěťové ochrany. Pořadí podle zadání.', def: ['gG 16 A', 'gG 25 A', 'gG 32 A', 'gG 40 A', 'gG 50 A', 'gG 63 A'] },
+  fuseTypes: { title: 'Typy pojistek', sort: 'none', hint: 'Nabídka u pole Typ pojistky. Pořadí podle zadání.', def: ['gG', 'gL', 'aM', 'gR', 'aR', 'gS'] },
+  fuseSizes: { title: 'Velikosti pojistek', sort: 'none', hint: 'Nabídka u pole Velikost pojistky. Pořadí podle zadání.', def: ['D01', 'D02', 'D03', 'NH000', 'NH00', 'NH1', 'NH2', 'NH3'] },
   cables: { title: 'Kabely a vodiče', sort: 'none', hint: 'Nabídka u pole Kabel. J = se žlutozeleným ochranným vodičem, O = bez něj (např. hnědá, černá, šedá na schodišťový vypínač), Lo = ploché uspořádání žil. Pořadí podle zadání.', def: [
     'CYKY-J 3×1,5', 'CYKY-J 3×2,5', 'CYKY-J 3×4', 'CYKY-J 3×6', 'CYKY-J 3×10',
     'CYKY-J 4×1,5', 'CYKY-J 4×2,5', 'CYKY-J 5×1,5', 'CYKY-J 5×2,5', 'CYKY-J 5×4', 'CYKY-J 5×6', 'CYKY-J 5×10', 'CYKY-J 5×16',
@@ -696,19 +700,19 @@ function renderDetail() {
       rcdType: () => field('Typ', combo(inp('rcdType', 'Typ chrániče', { placeholder: 'např. A' }), 'rcdTypes')),
       rated: () => field('Jmenovitý proud [A]', combo(inp('rated', 'Jmenovitý proud', { inputmode: 'decimal' }), 'rated')),
       rcdIn: () => num('rcdIn', 'IΔn [mA]', 'Jmenovitý reziduální proud IΔn'),
-      rcdVer: () => field('Provedení', sel('rcdVer', 'Provedení chrániče', RCD_VER)),
-      poles: () => field('Počet pólů', sel('poles', 'Počet pólů', POLES)),
-      icn: () => num('icn', 'Icn [kA]', 'Zkratová odolnost Icn'),
+      rcdVer: () => field('Provedení', sel('rcdVer', 'Provedení chrániče', getLists().rcdVer)),
+      poles: () => field('Počet pólů', sel('poles', 'Počet pólů', getLists().poles)),
+      icn: () => field('Icn [kA]', combo(inp('icn', 'Zkratová odolnost Icn', { inputmode: 'decimal' }), 'icn')),
       cable: () => field('Kabel', combo(inp('cable', 'Kabel', { placeholder: 'např. CYKY-J 3×2,5' }), 'cables'), 'full'),
-      spdType: () => field('Typ SPD', sel('spdType', 'Typ SPD', SPD_TYPES)),
+      spdType: () => field('Typ SPD', sel('spdType', 'Typ SPD', getLists().spdTypes)),
       uc: () => num('uc', 'Uc [V]', 'Uc'),
       up: () => num('up', 'Up [kV]', 'Up'),
       spdIn: () => num('spdIn', 'In / Iimp [kA]', 'Svodový proud SPD'),
-      spdFuse: () => field('Předřazená pojistka', inp('spdFuse', 'Předřazená pojistka', { placeholder: 'např. gG 40 A' }), 'full'),
+      spdFuse: () => field('Předřazená pojistka', combo(inp('spdFuse', 'Předřazená pojistka', { placeholder: 'např. gG 40 A' }), 'spdFuses'), 'full'),
       spdCond: () => num('spdCond', 'Průřez přívodu [mm²]', 'Průřez přívodu SPD'),
-      fuseType: () => field('Typ pojistky', inp('fuseType', 'Typ pojistky', { placeholder: 'např. gG' })),
-      fuseSize: () => field('Velikost', inp('fuseSize', 'Velikost pojistky', { placeholder: 'např. D02, NH00' })),
-      utest: () => field('Zkušební napětí [V]', sel('utest', 'Zkušební napětí', UTEST)),
+      fuseType: () => field('Typ pojistky', combo(inp('fuseType', 'Typ pojistky', { placeholder: 'např. gG' }), 'fuseTypes')),
+      fuseSize: () => field('Velikost', combo(inp('fuseSize', 'Velikost pojistky', { placeholder: 'např. D02, NH00' }), 'fuseSizes')),
+      utest: () => field('Zkušební napětí [V]', sel('utest', 'Zkušební napětí', getLists().utest)),
       riso: () => num('riso', 'Riso [MΩ]', 'Riso'),
       rpe: () => num('rpe', 'Rpe [Ω]', 'Rpe'),
       zs: () => num('zs', 'Zs [Ω]', 'Zs'),
@@ -1133,12 +1137,13 @@ function renderSettings() {
 function listPanel(key) {
   const def = LIST_DEFS[key];
   const rows = el('div', { class: 'lrows' });
+  const cnt = el('span', { class: 'lcount' });
   const msg = el('p', { class: 'msg', 'aria-live': 'polite' });
   const inp = el('input', { type: 'text', placeholder: 'Nová položka…', 'aria-label': 'Nová položka: ' + def.title, autocomplete: 'off' });
   const dup = (arr, val, skip) => arr.findIndex((x, i) => i !== skip && x.toLowerCase() === val.toLowerCase()) >= 0;
   function draw() {
     const items = getLists()[key];
-    rows.textContent = '';
+    rows.textContent = ''; cnt.textContent = String(items.length);
     items.forEach((val, idx) => {
       const ri = el('input', { type: 'text', value: val, 'aria-label': 'Položka ' + val, autocomplete: 'off' });
       ri.addEventListener('change', () => {
@@ -1165,8 +1170,9 @@ function listPanel(key) {
     inp.value = ''; msg.textContent = ''; draw(); inp.focus();
   }
   draw();
-  return el('div', { class: 'panel', 'data-list': key },
-    el('h3', null, def.title), el('p', { class: 'hint' }, def.hint), rows,
+  return el('details', { class: 'panel lpanel', 'data-list': key },
+    el('summary', null, el('h3', null, def.title), cnt),
+    el('p', { class: 'hint' }, def.hint), rows,
     el('form', { class: 'ladd', onsubmit: add }, inp, el('button', { type: 'submit', class: 'btn' }, 'Přidat')),
     msg,
     el('div', { class: 'lfoot' }, el('button', { type: 'button', class: 'btn small', onclick: () => {
