@@ -77,7 +77,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 30;
+const VERSION = 31;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -152,6 +152,7 @@ function normalizeNode(x) {
     name: String(x.name == null ? '' : x.name), description: String(x.description == null ? '' : x.description),
     createdAt: x.createdAt || Date.now(), updatedAt: x.updatedAt || 0
   };
+  if (typeof x.order === 'number' && isFinite(x.order)) n.order = x.order;
   if (x.type === 'circuit') { n.device = Object.assign(newDevice(), x.device || {}); if (!DEVICE_KINDS.some(k => k[0] === n.device.kind)) n.device.kind = 'mcb'; }
   if (x.type === 'building' && x.jobId) n.jobId = String(x.jobId);
   return n;
@@ -220,7 +221,8 @@ async function migrate() {
 function childMap() {
   const m = new Map();
   for (const n of nodes.values()) { const k = n.parentId || null; if (!m.has(k)) m.set(k, []); m.get(k).push(n); }
-  for (const arr of m.values()) arr.sort((a, b) => collator.compare(a.name, b.name));
+  const key = n => (typeof n.order === 'number' ? n.order : n.createdAt || 0);
+  for (const arr of m.values()) arr.sort((a, b) => (key(a) - key(b)) || collator.compare(a.name, b.name));
   return m;
 }
 function descendantIds(id) {
@@ -533,6 +535,18 @@ function renderSvody() {
 }
 
 /* ---------- strom ---------- */
+/* změna pořadí sourozenců o jedno místo (dir -1 nahoru, +1 dolů); pořadí se uloží do `order` všech sourozenců */
+async function moveNode(id, dir) {
+  const n = nodes.get(id);
+  if (!n) return;
+  const sib = (childMap().get(n.parentId || null) || []).slice();
+  const i = sib.findIndex(x => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= sib.length) return;
+  [sib[i], sib[j]] = [sib[j], sib[i]];
+  const now = Date.now(), changed = [];
+  sib.forEach((x, k) => { if (x.order !== k) { x.order = k; x.updatedAt = now; changed.push(x); } });
+  try { for (const x of changed) await putNode(x); } catch (err) { alertMsg('Uložení se nezdařilo: ' + err.message); }
+}
 function rowMain(n) {
   return el('button', { type: 'button', class: 'row-main', onclick: () => go(n.id) },
     icon(n.type, 'tico ' + n.type),
@@ -740,11 +754,14 @@ function renderDetail() {
     const fillKids = () => {
       const kids = childMap().get(n.id) || [];
       content.textContent = '';
-      content.append(kids.length ? el('ul', { class: 'clist' }, kids.map(k => el('li', null, el('div', { class: 'row' }, rowMain(k))))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.'));
+      const mvBtn = (k, i, dir, txt, label) => el('button', { type: 'button', class: 'mvbtn', 'aria-label': label + ': ' + k.name, disabled: dir < 0 ? i === 0 : i === kids.length - 1,
+        onclick: async () => { await moveNode(k.id, dir); fillKids(); renderTree(); } }, txt);
+      content.append(kids.length ? el('ul', { class: 'clist' }, kids.map((k, i) => el('li', null, el('div', { class: 'row' }, rowMain(k),
+        kids.length > 1 ? el('div', { class: 'mv' }, mvBtn(k, i, -1, '▲', 'Posunout nahoru'), mvBtn(k, i, 1, '▼', 'Posunout dolů')) : null)))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.'));
     };
     fillKids();
     const head = el('div', { class: 'sec-head' }, el('h3', null, 'Obsah'),
-      el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'board', 'tree') }, isBoard ? '+ Podrozvaděč' : '+ Rozvaděč'));
+      isBoard ? null : el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'board', 'tree') }, '+ Rozvaděč'));
     const sec = el('section', null, head);
     if (isBoard) {
       // rychlé přidávání přístrojů za sebou: vybrat druh, napsat název, Enter, pole zůstane pro další

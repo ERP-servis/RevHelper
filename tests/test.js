@@ -98,7 +98,7 @@ async function suite(browser, cfg) {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('dlgAdd').open);
   await openNode(page, 'RB1');
-  check(`[${L}] rozvaděč má podrozvaděč v nabídce`, await page.locator('#detailPane .sec-head .btn.small:has-text("+ Podrozvaděč")').count() === 1);
+  check(`[${L}] rozvaděč nemá tlačítko Podrozvaděč`, await page.locator('#detailPane .sec-head .btn.small:has-text("+ Podrozvaděč")').count() === 0);
   await page.click('#detailPane .clist .row-main');
   await page.waitForSelector('#detailPane [aria-label="Riso"]');
   check(`[${L}] obvod nemá sekci Obsah`, await page.locator('#detailPane .sec-head h3:has-text("Obsah")').count() === 0);
