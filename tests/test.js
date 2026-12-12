@@ -425,7 +425,7 @@ async function suite(browser, cfg) {
   await page.click('#tabSet');
   await page.click('#demoBtn');
   await page.waitForSelector('#protView table');
-  check(`[${L}] protokol ukázkové zakázky: 6 přístrojů, 14 sloupců, bez údajů o zákazníkovi`, await page.locator('#protView .ptable > table tbody tr').count() === 6 && await page.locator('#protView .ptable > table tbody tr').first().locator('td').count() === 14 && !/Ukázkový zákazník/.test(await page.textContent('.protdoc')));
+  check(`[${L}] protokol ukázkové zakázky: 9 přístrojů ve dvou rozvaděčích, 14 sloupců, bez údajů o zákazníkovi`, await page.locator('#protView .ptable > table tbody tr').count() === 9 && await page.locator('#protView .ptable > table tbody tr').first().locator('td').count() === 14 && !/Ukázkový zákazník/.test(await page.textContent('.protdoc')));
   check(`[${L}] bez chyb v konzoli`, page.errors.length === 0, page.errors);
   await ctx.close();
 }
