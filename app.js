@@ -78,7 +78,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 25;
+const VERSION = 26;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -268,6 +268,43 @@ function applyTheme(mode) {
 }
 const getTheme = () => { try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; } };
 
+
+/* ---------- mezní hodnoty měření (jen informace k porovnání, bez hodnocení) ----------
+   Předpoklad: soustava TN, U0 = 230 V. Zs ≤ U0 / Ia, kde Ia = k × In (B 5×, C 10×, D 20× pro 0,4 s). */
+const fmtN = (x, dec) => x.toFixed(dec).replace('.', ',').replace(/,?0+$/, m => (m.startsWith(',') ? '' : m));
+const numOf = v => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(x) ? null : x; };
+const KIA = { B: 5, C: 10, D: 20 };
+function tripCurrent(d) {   // Ia [A] pro jistič / jistič-chránič, nebo null
+  const k = KIA[String(d.characteristic || '').trim().toUpperCase()], In = numOf(d.rated);
+  return k && In ? k * In : null;
+}
+function limitHint(key, d) {
+  const kind = d.kind, mcbLike = kind === 'mcb' || kind === 'rcbo';
+  if (key === 'riso') return 'min. ' + (String(d.utest) === '250' ? '0,5' : '1,0') + ' MΩ' + (d.utest ? '' : ' (při 500 V)');
+  if (key === 'zs') {
+    if (mcbLike) {
+      const Ia = tripCurrent(d);
+      if (!Ia) return 'Max. Zs se dopočítá z charakteristiky (B, C, D) a jmenovitého proudu.';
+      const z = 230 / Ia;
+      return 'max. ' + fmtN(z, 2) + ' Ω (230 V / ' + fmtN(Ia, 0) + ' A); naměřená za studena orientačně ≤ ' + fmtN(z * 2 / 3, 2) + ' Ω';
+    }
+    if (kind === 'fuse') return 'max. Zs = 230 V / Ia; Ia (0,4 s) podle časoproudové charakteristiky pojistky';
+    return '';
+  }
+  if (key === 'ik') {
+    const Ia = mcbLike ? tripCurrent(d) : null, icn = numOf(d.icn);
+    const parts = [];
+    if (Ia) parts.push('min. ' + fmtN(Ia / 1000, 3) + ' kA (Ia)');
+    if (icn) parts.push('max. ' + fmtN(icn, 1) + ' kA (Icn)');
+    return parts.join(', ');
+  }
+  if (key === 'iDelta') { const n = numOf(d.rcdIn); return n ? '0,5–1,0× IΔn = ' + fmtN(n * 0.5, 1) + '–' + fmtN(n, 1) + ' mA' : '0,5–1,0× IΔn'; }
+  if (key === 'tTrip') return String(d.rcdVer).startsWith('Selektivní') ? 'max. 500 ms (min. 130 ms)' : 'max. 300 ms';
+  if (key === 't5') return String(d.rcdVer).startsWith('Selektivní') ? 'max. 150 ms (min. 50 ms)' : 'max. 40 ms';
+  if (key === 'ub') return 'max. 50 V';
+  if (key === 'spdCond') return /^Typ 1/.test(String(d.spdType)) ? 'min. 16 mm² Cu' : d.spdType === 'Typ 2' ? 'min. 6 mm² Cu' : '';
+  return '';
+}
 /* ---------- souhrn ---------- */
 function summary(n) {
   if (n.type === 'circuit' && n.device) {
@@ -626,7 +663,7 @@ function renderDetail() {
     // druh přístroje určuje, která pole a měřené hodnoty se ukážou; hodnoty skrytých polí zůstávají uložené
     const inp = (key, label, extra) => {
       const i = el('input', Object.assign({ type: 'text', 'aria-label': label, value: d[key] || '', autocomplete: 'off' }, extra || {}));
-      i.addEventListener('input', () => { d[key] = i.value; touch(n.id); });
+      i.addEventListener('input', () => { d[key] = i.value; touch(n.id); refreshLimits(); });
       return i;
     };
     const sel = (key, label, opts) => {
@@ -635,10 +672,11 @@ function renderDetail() {
       if (d[key] && !all.includes(d[key])) all.push(d[key]);
       all.forEach(v => s.append(el('option', { value: v }, v || '—')));
       s.value = d[key] || '';
-      s.addEventListener('change', () => { d[key] = s.value; touch(n.id); });
+      s.addEventListener('change', () => { d[key] = s.value; touch(n.id); refreshLimits(); });
       return s;
     };
     const num = (key, label, aria) => field(label, inp(key, aria || label.replace(/ \[.*\]$/, ''), { inputmode: 'decimal' }));
+    function refreshLimits() { devBox.querySelectorAll('[data-lim]').forEach(e => { e.textContent = limitHint(e.dataset.lim, d); }); }
     const FIELDS = {
       mfr: () => field('Výrobce', combo(inp('manufacturer', 'Výrobce'), 'manufacturers'), 'full'),
       char: () => field('Charakteristika', sel('characteristic', 'Charakteristika', getLists().characteristics)),
@@ -671,6 +709,11 @@ function renderDetail() {
       testBtn: () => field('Tlačítko TEST', sel('testBtn', 'Tlačítko TEST', ['OK', 'Vadné'])),
       indic: () => field('Indikace SPD', sel('indic', 'Indikace SPD', ['OK', 'Vadná']))
     };
+    // u měřených hodnot se pod polem ukazuje mezní (nejvyšší / nejnižší přípustná) hodnota, počítaná z parametrů přístroje
+    ['riso', 'zs', 'ik', 'iDelta', 'tTrip', 't5', 'ub', 'spdCond'].forEach(k => {
+      const f = FIELDS[k];
+      FIELDS[k] = () => { const x = f(); x.append(el('div', { class: 'lim', 'data-lim': k })); return x; };
+    });
     const kindSel = el('select', { 'aria-label': 'Druh přístroje' }, DEVICE_KINDS.map(([k, l]) => el('option', { value: k }, l)));
     kindSel.value = d.kind;
     const devBox = el('div', { class: 'devbox' });
@@ -682,6 +725,7 @@ function renderDetail() {
         el('div', { class: 'panel' }, el('h3', null, 'Přístroj'), el('div', { style: 'margin-top:10px' }, field('Druh přístroje', kindSel)),
           el('div', { class: 'grid2' }, L.prot.map(k => FIELDS[k]()))),
         el('div', { class: 'panel' }, el('h3', null, 'Naměřené hodnoty'), el('div', { class: 'grid2' }, L.meas.map(k => FIELDS[k]()))));
+      refreshLimits();
     };
     kindSel.addEventListener('change', () => { d.kind = kindSel.value; touch(n.id); fillDev(); });
     fillDev();
