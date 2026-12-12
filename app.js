@@ -61,7 +61,7 @@ const collator = new Intl.Collator('cs', { numeric: true, sensitivity: 'base' })
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6));
 const TYPE_NAME = { building: 'Budova', board: 'Rozvaděč', circuit: 'Obvod' };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 18;
+const VERSION = 19;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -311,9 +311,8 @@ function route(force) {
     lastTreeHash = key;
     try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
     const blocked = !!gate('elektro');
-    act.append(
-      el('button', { type: 'button', class: 'btn', onclick: openBackup }, 'Záloha'),
-      blocked ? null : el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'tree') }, '+ Budova'));
+    act.append(el('button', { type: 'button', class: 'btn', onclick: openBackup }, 'Záloha'));
+    if (!blocked) act.append(el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'tree') }, '+ Budova'));
     selId = blocked ? null : r.id;
     if (selId && nodes.has(selId) && rootJob(nodes.get(selId)) !== activeJob) selId = null;
     if (selId && nodes.has(selId)) {
