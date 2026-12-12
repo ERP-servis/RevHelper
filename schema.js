@@ -15,7 +15,7 @@ const Schema = (() => {
     for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c)));
     return e;
   }
-  const line = (x1, y1, x2, y2, w) => s('line', { x1, y1, x2, y2, 'stroke-width': w || 0.35 });
+  const line = (x1, y1, x2, y2, w, dash) => s('line', Object.assign({ x1, y1, x2, y2, 'stroke-width': w || 0.35 }, dash ? { 'stroke-dasharray': dash } : {}));
   const rect = (x, y, w, h, o) => s('rect', Object.assign({ x, y, width: w, height: h, fill: 'none', 'stroke-width': 0.35 }, o || {}));
   /* text; pokud je delší než max, stlačí se na šířku max */
   const txtBase = (...a) => txt(...a);
@@ -60,21 +60,33 @@ const Schema = (() => {
   }
 
   /* značka přístroje ve sloupci cx (jednopólové schématické značky) */
+  /* značky podle IEC 60617: rozpínací kontakt s křížkem (jistič), kontakt + toroid IΔ (chránič), pojistka = obdélník s čarou, SPD = varistor + zem */
   function symbol(g, cx, d, ys, yTop, yEnd, noLabel) {
-    const k = d.kind;
+    const k = d.kind, P = ys + 3, L = ys + 10.5, dash = (x1, y1, x2, y2) => line(x1, y1, x2, y2, 0.25, '1.1 0.8');
     if (k === 'spd') {
-      g.append(line(cx, yTop, cx, ys + 6), rect(cx - 1.8, ys + 6, 3.6, 7, { fill: '#fff' }), line(cx, ys + 13, cx, ys + 15.6),
-        s('path', { d: `M${cx - 0.9} ${ys + 14} L${cx} ${ys + 15.8} L${cx + 0.9} ${ys + 14}`, fill: 'none', 'stroke-width': 0.3 }),
-        line(cx - 3, ys + 16.2, cx + 3, ys + 16.2), line(cx - 2, ys + 17.6, cx + 2, ys + 17.6), line(cx - 1, ys + 19, cx + 1, ys + 19));
-      return false;                                  // SPD nemá vedení dál
+      g.append(line(cx, yTop, cx, ys + 5), rect(cx - 1.8, ys + 5, 3.6, 7.5, { fill: '#fff' }),
+        line(cx - 1.3, ys + 11, cx + 1.3, ys + 6.5), s('path', { d: `M${cx + 0.2} ${ys + 6.5} L${cx + 1.3} ${ys + 6.5} L${cx + 1.3} ${ys + 7.7}`, fill: 'none', 'stroke-width': 0.3 }),
+        line(cx, ys + 12.5, cx, ys + 15.2), line(cx - 3, ys + 15.2, cx + 3, ys + 15.2), line(cx - 2, ys + 16.6, cx + 2, ys + 16.6), line(cx - 1, ys + 18, cx + 1, ys + 18));
+      return false;                                  // SPD je odbočka k zemi
     }
-    g.append(line(cx, yTop, cx, yEnd));
-    if (k === 'fuse') g.append(rect(cx - 1.8, ys + 4, 3.6, 9, { fill: '#fff' }), line(cx, ys + 4, cx, ys + 13));
-    else if (k === 'other') g.append(rect(cx - 3, ys + 4, 6, 8, { fill: '#fff' }));
-    else {                                            // jistič, chránič, jistič-chránič: rozpínací kontakt s křížkem
-      g.append(line(cx, ys + 11, cx - 3.2, ys + 4.5), line(cx - 1.2, ys + 2.3, cx + 1.2, ys + 4.7), line(cx - 1.2, ys + 4.7, cx + 1.2, ys + 2.3));
-      if (k === 'rcd' || k === 'rcbo') g.append(s('circle', { cx, cy: ys + 15, r: 1.9, fill: '#fff', 'stroke-width': 0.35 }), line(cx, ys + 13.2, cx, ys + 16.8), noLabel ? null : txt(cx + 3.2, ys + 15.6, 'IΔ', { size: 1.7, anchor: 'start' }));
-      if (k === 'mcb' || k === 'rcbo') g.append(rect(cx - 0.9, ys + 6.8, 1.8, 3, { fill: '#fff' }));   // tepelná a zkratová spoušť
+    if (k === 'fuse' || k === 'other') {
+      const w = k === 'fuse' ? 3.4 : 6, h = 8;
+      g.append(line(cx, yTop, cx, ys + 3), rect(cx - w / 2, ys + 3, w, h, { fill: '#fff' }), line(cx, ys + 11, cx, yEnd));
+      if (k === 'fuse') g.append(line(cx, ys + 3, cx, ys + 11));
+      return true;
+    }
+    g.append(line(cx, yTop, cx, P), line(cx, L, cx, yEnd));
+    g.append(line(cx, P, cx - 2.8, L - 1));                                                    // pohyblivý kontakt
+    g.append(line(cx - 1.1, P - 1.1, cx + 1.1, P + 1.1), line(cx - 1.1, P + 1.1, cx + 1.1, P - 1.1));   // křížek = jistič / odpínač s vypínací schopností
+    const mid = (P + L) / 2;
+    if (k === 'mcb' || k === 'rcbo') {                                                         // tepelná a zkratová spoušť
+      g.append(dash(cx - 1.4, mid, cx + 2.2, mid), rect(cx + 2.2, mid - 1.8, 2.6, 3.6, { fill: '#fff', 'stroke-width': 0.35 }));
+    }
+    if (k === 'rcd' || k === 'rcbo') {                                                         // toroid (součtový transformátor) na vedení
+      const cy = ys + 15;
+      g.append(s('circle', { cx, cy, r: 1.9, fill: '#fff', 'stroke-width': 0.35 }), line(cx, cy - 1.9, cx, cy + 1.9));
+      g.append(dash(cx - 1.4, mid, cx - 1.4, cy), dash(cx - 1.4, cy, cx - 1.9, cy));
+      if (!noLabel) g.append(txt(cx + 3, cy + 0.8, 'IΔ', { size: 1.7, anchor: 'start' }));
     }
     return true;
   }
@@ -111,7 +123,7 @@ const Schema = (() => {
     if (main) items.push(['Hlavní chránič', splitName(main.name).id + ' · ' + kindInfo(main.device || {}).spec]);
     const note = first(bn.description);
     if (note) items.push(['Poznámka', note]);
-    infoTable(g, 6, 6, 264, 'Údaje o rozvaděči', items);
+    infoTable(g, 6, 6, 186, 'Údaje o rozvaděči', items);
 
     /* přívod a sběrnice */
     const n = cols.length, xe = X0 + Math.max(n, 1) * CW, cxOf = i => X0 + i * CW + CW / 2;
@@ -152,14 +164,14 @@ const Schema = (() => {
     cols.forEach((c, i) => {
       const dn = c.dn, d = dn.device || newDevice(), cx = cxOf(i), nm = splitName(dn.name), ki = kindInfo(d), sub = fedBoardOf(dn);
       const member = c.role === 'member', rcdHere = c.role === 'rcd' && !!c.rcd, ys = member ? Y2 + 3 : YB + 4, yTop = member ? Y2 : YB;
-      const yEnd = rcdHere ? Y2 : (sub ? YE - 6 : YE);
+      const yEnd = rcdHere ? Y2 : (sub ? YE - 6 : YE - 2.2);
       g.append(circleDot(cx, yTop));
       const through = symbol(g, cx, d, ys, yTop, yEnd);
       if (rcdHere) g.append(circleDot(cx, Y2));
       g.append(T(cx + 1.4, yTop + 3.6, nm.id, { size: 2.6, bold: true, anchor: 'start', max: CW / 2 - 1.5 }));
       if (through && !rcdHere) {
         if (sub) g.append(rect(cx - 9, YE - 6, 18, 6, { fill: '#fff', 'stroke-width': 0.5 }), T(cx, YE - 1.7, splitName(sub.name).id, { size: 2.6, bold: true, max: 16 }));
-        else g.append(line(cx - 2.2, YE, cx + 2.2, YE, 0.9));
+        else g.append(s('circle', { cx, cy: YE - 1.1, r: 1.1, fill: '#fff', 'stroke-width': 0.35 }));
       }
       const cell = (lines, y0, h) => lines.forEach((ln, k) => g.append(T(cx, y0 + (h - (lines.length - 1) * 2.4) / 2 + 0.7 + k * 2.4, ln, { size: 1.9, max: CW - 1.6 })));
       let y = TY;
@@ -173,19 +185,20 @@ const Schema = (() => {
     });
 
     /* razítko */
-    const BY = 166, BH = 18, X1 = 98, X2 = 190, X3 = 231;
-    g.append(rect(4, BY, W - 8, BH, { 'stroke-width': 0.6 }), line(X1, BY, X1, BY + BH, 0.5), line(X2, BY, X2, BY + BH, 0.5), line(X3, BY, X3, BY + BH - 9, 0.4), line(X1, BY + 9, W - 4, BY + 9, 0.3));
-    const cellLabel = (x, y, l, v, o) => g.append(T(x + 1.5, y + 2.7, l, { size: 1.6, anchor: 'start', fill: '#555' }), T(x + 1.5, y + 6.9, v, Object.assign({ size: 2.4, anchor: 'start', max: 85 }, o || {})));
-    g.append(T(6, BY + 4.5, 'JEDNOPÓLOVÉ SCHÉMA ZAPOJENÍ', { size: 2.1, anchor: 'start', bold: true }));
-    g.append(T(6, BY + 11.4, bn.name, { size: 3.8, anchor: 'start', bold: true, max: 90 }));
-    g.append(T(6, BY + 16, join([info.building, 'Revizník ' + (typeof VERSION !== 'undefined' ? 'v' + VERSION : '')], ' · '), { size: 1.7, anchor: 'start', fill: '#555', max: 90 }));
+    const BY = 166, BH = 18, XS = 6, XE = 192, X1 = 66, X2 = 130, X3 = 162;
+    g.append(rect(XS, BY, XE - XS, BH, { 'stroke-width': 0.6 }), line(X1, BY, X1, BY + BH, 0.5), line(X2, BY, X2, BY + BH, 0.5), line(X3, BY, X3, BY + BH - 9, 0.4), line(X1, BY + 9, XE, BY + 9, 0.3));
+    const cellLabel = (x, y, l, v, o) => g.append(T(x + 1.5, y + 2.7, l, { size: 1.6, anchor: 'start', fill: '#555' }), T(x + 1.5, y + 6.9, v, Object.assign({ size: 2.4, anchor: 'start', max: 58 }, o || {})));
+    g.append(T(8, BY + 4.5, 'JEDNOPÓLOVÉ SCHÉMA ZAPOJENÍ', { size: 2.1, anchor: 'start', bold: true }));
+    g.append(T(8, BY + 11.4, bn.name, { size: 3.6, anchor: 'start', bold: true, max: 56 }));
+    g.append(T(8, BY + 16, join([info.building, 'Revizník ' + (typeof VERSION !== 'undefined' ? 'v' + VERSION : '')], ' · '), { size: 1.7, anchor: 'start', fill: '#555', max: 56 }));
     cellLabel(X1, BY, 'Zákazník', info.customer);
     cellLabel(X1, BY + 9, 'Adresa', info.address);
-    cellLabel(X2, BY, 'Zakázka č.', info.number, { max: 38 });
-    cellLabel(X3, BY, 'Datum', info.date, { max: 38 });
-    cellLabel(X2, BY + 9, 'Formát', 'A4', { max: 38 });
-    cellLabel(X3, BY + 9, 'List', p.sheetNo + ' / ' + p.sheetCount, { max: 38 });
+    cellLabel(X2, BY, 'Zakázka č.', info.number, { max: 28 });
+    cellLabel(X3, BY, 'Datum', info.date, { max: 28 });
+    cellLabel(X2, BY + 9, 'Formát', 'A4', { max: 28 });
+    cellLabel(X3, BY + 9, 'List', p.sheetNo + ' / ' + p.sheetCount, { max: 28 });
     g.append(line(X3, BY + 9, X3, BY + BH, 0.4));
+    g.querySelectorAll('text').forEach(e => { if (!e.getAttribute('fill')) e.setAttribute('fill', '#000'); e.setAttribute('stroke', 'none'); });
     return svg;
   }
   const circleDot = (cx, cy) => s('circle', { cx, cy, r: 0.8, fill: '#000', 'stroke-width': 0.2 });

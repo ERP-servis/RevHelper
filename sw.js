@@ -1,7 +1,7 @@
 'use strict';
 /* Service worker: síť má přednost, při výpadku se použije cache.
    Při každé změně souborů zvyš CACHE a verzi v patičce Nastavení (app.js). */
-const CACHE = 'reviznik-v41';
+const CACHE = 'reviznik-v42';
 const FILES = ['index.html', 'style.css', 'app.js', 'draw.js', 'schema.js', 'sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
