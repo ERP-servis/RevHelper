@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 48;
+const VERSION = 49;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1911,3 +1911,10 @@ function showPdfDialog(blob, name, error) {
       el('button', { type: 'button', class: 'btn', onclick: close }, 'Zavřít')));
   document.body.append(dlg); dlg.showModal();
 }
+/* orientace stránky podle zobrazeného dokumentu i při tisku klávesovou zkratkou nebo z nabídky prohlížeče */
+const setPageStyle = orient => {
+  let st = document.getElementById('pageStyle');
+  if (!st) { st = document.createElement('style'); st.id = 'pageStyle'; document.head.append(st); }
+  st.textContent = '@page { size: A4 ' + orient + '; margin: 10mm; }';
+};
+window.addEventListener('beforeprint', () => setPageStyle(/^#\/schema/.test(location.hash) ? 'landscape' : 'portrait'));
