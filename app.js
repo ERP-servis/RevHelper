@@ -69,13 +69,13 @@ const DEVICE_LAYOUT = {
   switch: { prot: ['mfr', 'rated', 'poles', 'main'], meas: [] },
   rcd:   { prot: ['mfr', 'rcdType', 'rated', 'rcdIn', 'poles', 'rcdVer', 'main'], meas: RCD_MEAS },
   rcbo:  { prot: ['mfr', 'rcdType', 'char', 'rated', 'rcdIn', 'poles', 'icn', 'rcdVer', 'cable', 'main'], meas: CIRC_MEAS.concat(RCD_MEAS) },
-  spd:   { prot: ['mfr', 'spdType', 'uc', 'up', 'spdIn', 'spdCond', 'spdFuse'], meas: ['rpe', 'indic'] },
+  spd:   { prot: ['mfr', 'spdType', 'poles', 'uc', 'up', 'spdIn', 'spdCond', 'spdFuse'], meas: ['rpe', 'indic'] },
   fuse:  { prot: ['mfr', 'fuseType', 'fuseSize', 'rated', 'cable', 'protBy'], meas: CIRC_MEAS },
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 53;
-const BUILD_DATE = '12. 12. 2026';
+const VERSION = 54;
+const BUILD_DATE = '13. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;
@@ -329,7 +329,7 @@ function baseSummary(n) {
     const rated = t('rated'), A = rated ? rated + ' A' : '', ch = t('characteristic');
     if (d.kind === 'rcbo') parts.push(['RCBO', t('rcdType'), A, t('rcdIn') ? t('rcdIn') + ' mA' : ''].filter(Boolean).join(' '));
     else if (d.kind === 'rcd') parts.push(['RCD', t('rcdType'), A, t('rcdIn') ? t('rcdIn') + ' mA' : ''].filter(Boolean).join(' '));
-    else if (d.kind === 'spd') parts.push(['SPD', t('spdType')].filter(Boolean).join(' '));
+    else if (d.kind === 'spd') parts.push(['SPD', t('spdType'), t('poles')].filter(Boolean).join(' '));
     else if (d.kind === 'switch') parts.push(['Vypínač', A].filter(Boolean).join(' '));
     else if (d.kind === 'fuse') parts.push([t('fuseType'), A].filter(Boolean).join(' '));
     else if (d.kind !== 'other' && (ch || rated)) parts.push(ch && rated ? ch + rated : (ch || A));
@@ -1585,7 +1585,7 @@ function deviceParams(d, dn) {
   let p;
   if (d.kind === 'rcd') p = [t('manufacturer'), t('rcdType') && 'typ ' + t('rcdType'), A, u('rcdIn', 'mA', 'IΔn'), t('rcdVer'), t('poles')];
   else if (d.kind === 'rcbo') p = [t('manufacturer'), chA, t('rcdType') && 'typ ' + t('rcdType'), u('rcdIn', 'mA', 'IΔn'), t('rcdVer'), t('poles'), u('icn', 'kA', 'Icn'), t('cable')];
-  else if (d.kind === 'spd') p = [t('manufacturer'), t('spdType'), u('uc', 'V', 'Uc'), u('up', 'kV', 'Up'), u('spdIn', 'kA', 'In/Iimp'), u('spdCond', 'mm²', 'přívod'), t('spdFuse') && 'pojistka ' + t('spdFuse')];
+  else if (d.kind === 'spd') p = [t('manufacturer'), t('spdType'), t('poles'), u('uc', 'V', 'Uc'), u('up', 'kV', 'Up'), u('spdIn', 'kA', 'In/Iimp'), u('spdCond', 'mm²', 'přívod'), t('spdFuse') && 'pojistka ' + t('spdFuse')];
   else if (d.kind === 'fuse') p = [t('manufacturer'), t('fuseType'), t('fuseSize'), A, t('cable')];
   else if (d.kind === 'other') p = [t('manufacturer'), A, t('poles'), t('cable')];
   else if (d.kind === 'switch') p = [t('manufacturer'), A, t('poles')];
@@ -1678,7 +1678,7 @@ async function createDemo() {
   const b = mk(null, 'building', 'Administrativní budova', 'Třípodlažní kancelářská budova, rok výstavby 2004.', { jobId: 'demo' });
   const rb1 = board(b, 'RB1 – hlavní rozvaděč', 'Hlavní rozvaděč v technické místnosti, 1. NP.', { sys: 'TN-S', feed: 'CYKY-J 5×16', feedProt: 'gG 63 A', manufacturer: 'Rittal', type: 'AE 1380', serial: 'RB-2026-001', year: '2021', un: '230/400', inom: '63', fn: '50', phases: '3fáz', ip: 'IP54', prot: 'PEN', noPlate: false, u1: '231', u2: '229', u3: '233', z: '0,31' });
   dev(rb1, 'FI0 – Hlavní chránič 300 mA', 'Selektivní chránič na začátku rozvaděče', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '63', rcdIn: '300', poles: '4P', rcdVer: 'Selektivní (S)', main: true, iDelta: '165', tTrip: '210', t5: '80', noTrip: 'OK', ub: '12,5', testBtn: 'OK' });
-  dev(rb1, 'SPD1 – Přepěťová ochrana', 'Svodič přepětí typ 2 na přívodu', { kind: 'spd', manufacturer: 'DEHN', spdType: 'Typ 2', uc: '275', up: '1,5', spdIn: '20', spdCond: '16', spdFuse: 'gG 50 A', rpe: '0,12', indic: 'OK' });
+  dev(rb1, 'SPD1 – Přepěťová ochrana', 'Svodič přepětí typ 2 na přívodu', { kind: 'spd', manufacturer: 'DEHN', spdType: 'Typ 2', poles: '4P', uc: '275', up: '1,5', spdIn: '20', spdCond: '16', spdFuse: 'gG 50 A', rpe: '0,12', indic: 'OK' });
   const fi1 = dev(rb1, 'FI1 – Chránič zásuvek', 'Chránič skupiny zásuvek kanceláře', { kind: 'rcd', manufacturer: 'Hager', rcdType: 'A', rated: '40', rcdIn: '30', poles: '4P', rcdVer: 'Nezpožděný', iDelta: '22', tTrip: '18', t5: '9', noTrip: 'OK', ub: '4,8', testBtn: 'OK' });
   mcb(rb1, 'F1 – Zásuvky kancelář', 'Zásuvky v kancelářích 1. NP', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { rcdId: fi1.id, riso: '>200', rpe: '0,32', zs: '0,85' });
   mcb(rb1, 'F2 – Zásuvky chodba', 'Zásuvky na chodbě a v kuchyňce', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { rcdId: fi1.id, riso: '>200', rpe: '0,36', zs: '0,91' });
