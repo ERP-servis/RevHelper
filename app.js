@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 52;
+const VERSION = 53;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -464,7 +464,7 @@ function route(force) {
     if (selId && nodes.has(selId) && rootJob(nodes.get(selId)) !== activeJob) selId = null;
     if (selId && nodes.has(selId)) {
       let ch = false;
-      for (const a of ancestors(nodes.get(selId))) if (!expanded.has(a.id)) { expanded.add(a.id); ch = true; }
+      for (const a of treeAncestors(nodes.get(selId))) if (!expanded.has(a.id)) { expanded.add(a.id); ch = true; }
       if (ch) saveExpanded();
     }
     $('#shell').dataset.show = selId ? 'detail' : 'tree';
@@ -629,6 +629,26 @@ async function moveNode(id, dir) {
   sib.forEach((x, k) => { if (x.order !== k) { x.order = k; x.updatedAt = now; changed.push(x); } });
   try { for (const x of changed) await putNode(x); } catch (err) { alertMsg('Uložení se nezdařilo: ' + err.message); }
 }
+/* rodič ve stromu: přístroj chráněný chráničem visí pod chráničem, ostatní přístroje pod hlavním přístrojem rozvaděče (je-li);
+   hlavní přístroj a chrániče visí přímo v rozvaděči. Datový rodič (parentId) se tím nemění. */
+function treeParentId(n) {
+  if (n.type !== 'circuit' || !n.device || isMainDev(n)) return n.parentId || null;
+  if (n.device.kind !== 'rcd') { const pr = protectorOf(n); if (pr) return pr.id; }
+  const m = mainDevIn(n.parentId);
+  return m && m !== n ? m.id : (n.parentId || null);
+}
+function treeAncestors(n) {
+  const out = []; let id = treeParentId(n), g = 0;
+  while (id && nodes.has(id) && g++ < 50) { const a = nodes.get(id); out.unshift(a); id = treeParentId(a); }
+  return out;
+}
+function treeMap() {
+  const m = new Map();
+  for (const n of nodes.values()) { const k = treeParentId(n); if (!m.has(k)) m.set(k, []); m.get(k).push(n); }
+  const key = n => (typeof n.order === 'number' ? n.order : n.createdAt || 0);
+  for (const arr of m.values()) arr.sort((a, b) => (key(a) - key(b)) || collator.compare(a.name, b.name));
+  return m;
+}
 function rowMain(n) {
   return el('button', { type: 'button', class: 'row-main', onclick: () => go(n.id) },
     icon(n.type, 'tico ' + n.type),
@@ -658,7 +678,7 @@ function renderTree() {
   sc.textContent = '';
   const g = gate('elektro');
   if (g) { sc.append(g); return; }
-  const cm = childMap(), roots = jobRoots(cm);
+  const cm = treeMap(), roots = jobRoots(cm);
   if (!roots.length) {
     sc.append(el('div', { class: 'empty' }, icon('building', 'big'),
       el('p', { class: 'e1' }, 'Zatím tu nic není.'),
@@ -1001,7 +1021,7 @@ async function createNode(parentId, type, name, kind) {
   if (type === 'building') n.jobId = activeJob;
   nodes.set(n.id, n);
   try { await putNode(n); } catch (err) { nodes.delete(n.id); alertMsg('Uložení se nezdařilo: ' + err.message); return null; }
-  if (parentId) { expanded.add(parentId); saveExpanded(); }
+  if (parentId) { expanded.add(parentId); for (const a of treeAncestors(n)) expanded.add(a.id); saveExpanded(); }
   return n;
 }
 /* kopie rozvaděče i s obsahem (podrozvaděče, přístroje); změřené hodnoty a výrobní číslo se nekopírují, fotky také ne */
@@ -1683,7 +1703,9 @@ async function createDemo() {
   await txDone(tx);
   list.forEach(n => nodes.set(n.id, n));
   jobs.set(job.id, job);
-  [b, rb1, f5, f6].forEach(n => expanded.add(n.id)); saveExpanded();
+  [b, rb1, f5, f6].forEach(n => expanded.add(n.id));
+  for (const k of treeMap().keys()) if (k) expanded.add(k);
+  saveExpanded();
   setActiveJob('demo');
   nav('#/protokol');
 }
