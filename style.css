@@ -332,3 +332,13 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .schemadoc .sheet { background: #fff; border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.25); min-width: 1100px; width: 1100px; max-width: none; }
 .schemadoc .sheetsvg { display: block; width: 100%; height: auto; }
 @media (min-width: 1500px) { .schemadoc .sheet { width: 1350px; } }
+
+/* protokol vykreslený do PDF (iPhone): vzhled jako při tisku na A4 na výšku, mimo obrazovku */
+.pdfhost { position: absolute; left: -30000px; top: 0; width: 718px; background: #fff; color: #000; }
+.protdoc.pdfmode { width: 718px; max-width: 718px; min-width: 0; border: 0; padding: 0; background: #fff; color: #000; }
+.pdfmode table { font-size: 6.5pt; width: 100%; table-layout: auto; }
+.pdfmode th, .pdfmode td { padding: 1.5px 2px; }
+.pdfmode th.col, .pdfmode td.val { white-space: normal; }
+.pdfmode .pname, .pdfmode .pparams { min-width: 0; }
+.pdfmode h2 { font-size: 13pt; }
+.pdfmode h3 { font-size: 10pt; }

@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 45;
+const VERSION = 46;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -434,13 +434,13 @@ function route(force) {
     revokeThumbs();
     act.append(
       el('button', { type: 'button', class: 'btn', onclick: () => { const nd = r.id && nodes.get(r.id); if (nd) go(nd.id); else nav('#/zakazky'); } }, 'Zpět'),
-      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('landscape') }, 'Tisk / PDF'));
+      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('landscape', 'schema.pdf') }, 'Tisk / PDF'));
     renderSchema(r.id);
   } else if (r.v === 'prot') {
     revokeThumbs();
     act.append(
       el('button', { type: 'button', class: 'btn', onclick: () => nav('#/zakazky') }, 'Zpět'),
-      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('portrait') }, 'Tisk / PDF'));
+      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('portrait', 'protokol.pdf') }, 'Tisk / PDF'));
     renderProtocol();
   } else if (r.v === 'tree') {
     lastTreeHash = key;
@@ -1762,10 +1762,153 @@ init();
 /* Safari na iPhonu: zákaz přiblížení stránky gestem dvěma prsty (plátno Hromosvodu má vlastní zoom) */
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
 
-/* tisk: orientace stránky podle dokumentu (schéma A4 na šířku, protokol A4 na výšku) */
-function printDoc(orient) {
+/* ---------- tisk a PDF ----------
+   V běžném prohlížeči se tiskne přes window.print() (orientaci stránky nastaví printDoc). Aplikace přidaná na plochu iPhonu
+   window.print() ignoruje, proto se tam PDF sestaví přímo: listy se vykreslí do obrázků a vloží do minimálního PDF
+   (bez knihoven), které se pak nabídne ke sdílení / uložení. */
+const isStandalone = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+function printDoc(orient, name) {
+  if (isStandalone()) { makePdf(orient, name).catch(err => showPdfDialog(null, name, 'PDF se nepodařilo vytvořit: ' + (err && err.message || err))); return; }
   let st = document.getElementById('pageStyle');
   if (!st) { st = document.createElement('style'); st.id = 'pageStyle'; document.head.append(st); }
   st.textContent = '@page { size: A4 ' + orient + '; margin: 10mm; }';
   window.print();
+}
+
+/* minimální PDF z JPEG stránek; pages = [{ data: Uint8Array, w, h }] (px), wmm × hmm = velikost stránky */
+function buildPdf(pages, wmm, hmm) {
+  const enc = new TextEncoder(), chunks = [], offs = [];
+  let len = 0;
+  const push = b => { const u = typeof b === 'string' ? enc.encode(b) : b; chunks.push(u); len += u.length; };
+  const W = (wmm * 72 / 25.4).toFixed(2), H = (hmm * 72 / 25.4).toFixed(2), N = pages.length;
+  const start = n => { offs[n] = len; push(n + ' 0 obj\n'); };
+  push('%PDF-1.4\n');
+  start(1); push('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  start(2); push('<< /Type /Pages /Count ' + N + ' /Kids [' + pages.map((_, i) => (3 + 3 * i) + ' 0 R').join(' ') + '] >>\nendobj\n');
+  pages.forEach((p, i) => {
+    const po = 3 + 3 * i, co = po + 1, io = po + 2, content = 'q ' + W + ' 0 0 ' + H + ' 0 0 cm /Im0 Do Q';
+    start(po); push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im0 ' + io + ' 0 R >> >> /Contents ' + co + ' 0 R >>\nendobj\n');
+    start(co); push('<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream\nendobj\n');
+    start(io); push('<< /Type /XObject /Subtype /Image /Width ' + p.w + ' /Height ' + p.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + p.data.length + ' >>\nstream\n');
+    push(p.data); push('\nendstream\nendobj\n');
+  });
+  const xref = len, total = 3 * N + 3;
+  push('xref\n0 ' + total + '\n0000000000 65535 f \n');
+  for (let n = 1; n < total; n++) push(String(offs[n]).padStart(10, '0') + ' 00000 n \n');
+  push('trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+const canvasJpeg = async (cv, q) => {
+  const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', q || 0.92));
+  if (!blob) throw new Error('Obrázek stránky se nepodařilo vytvořit.');
+  return { data: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height };
+};
+const newPageCanvas = (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); return [cv, c]; };
+
+/* listy schématu (SVG) → stránky A4 na šířku */
+async function schemaPages() {
+  const pages = [], K = 10;                     // 10 px na mm
+  for (const svg of document.querySelectorAll('#schemaView .sheet svg')) {
+    const c = svg.cloneNode(true);
+    c.setAttribute('width', 276 * K); c.setAttribute('height', 189 * K);
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)], { type: 'image/svg+xml;charset=utf-8' }));
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('List schématu se nepodařilo vykreslit.')); img.src = url; });
+    const [cv, ctx] = newPageCanvas(297 * K, 210 * K);
+    ctx.drawImage(img, 10 * K, 10 * K, 276 * K, 189 * K);
+    URL.revokeObjectURL(url);
+    pages.push(await canvasJpeg(cv));
+  }
+  return pages;
+}
+
+/* protokol (HTML tabulky) → stránky A4 na výšku: položky DOM se přepíšou do kreslicích příkazů a rozdělí po řádcích tabulek */
+async function protocolPages() {
+  const src = document.querySelector('#protView .protdoc');
+  if (!src) throw new Error('Protokol není zobrazený.');
+  const PW = 718, host = el('div', { class: 'pdfhost' });             // 190 mm ≈ 718 px
+  const doc = src.cloneNode(true); doc.classList.add('pdfmode');
+  host.append(doc); document.body.append(host);
+  try {
+    const ops = [], base = doc.getBoundingClientRect();
+    const rel = r => ({ x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height });
+    const theadId = new Map(); let tn = 0;
+    doc.querySelectorAll('thead').forEach(h => theadId.set(h, tn++));
+    const all = [doc, ...doc.querySelectorAll('*')];
+    for (const e of all) {
+      const cs = getComputedStyle(e), r = rel(e.getBoundingClientRect());
+      if (!r.w || !r.h) continue;
+      const th = e.closest('thead'), tid = th ? theadId.get(th) : -1;
+      const bg = cs.backgroundColor;
+      if (bg && bg !== 'transparent' && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(bg)) ops.push({ t: 'r', x: r.x, y: r.y, w: r.w, h: r.h, c: bg, tid });
+      for (const [side, k] of [['Top', 0], ['Bottom', 1], ['Left', 2], ['Right', 3]]) {
+        const bw = parseFloat(cs['border' + side + 'Width']);
+        if (!(bw > 0) || cs['border' + side + 'Style'] === 'none') continue;
+        const c = cs['border' + side + 'Color'], w = Math.max(bw, 0.6);
+        if (k === 0) ops.push({ t: 'r', x: r.x, y: r.y, w: r.w, h: w, c, tid });
+        else if (k === 1) ops.push({ t: 'r', x: r.x, y: r.y + r.h - w, w: r.w, h: w, c, tid });
+        else if (k === 2) ops.push({ t: 'r', x: r.x, y: r.y, w, h: r.h, c, tid });
+        else ops.push({ t: 'r', x: r.x + r.w - w, y: r.y, w, h: r.h, c, tid });
+      }
+      for (const nd of e.childNodes) {
+        if (nd.nodeType !== 3 || !nd.nodeValue.trim()) continue;
+        const re = /\S+/g; let m;
+        while ((m = re.exec(nd.nodeValue))) {
+          const rg = document.createRange(); rg.setStart(nd, m.index); rg.setEnd(nd, m.index + m[0].length);
+          const wr = rg.getClientRects()[0]; if (!wr) continue;
+          const q = rel(wr);
+          ops.push({ t: 't', x: q.x, y: q.y, w: q.w, h: q.h, s: m[0], f: cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily, c: cs.color, tid });
+        }
+      }
+    }
+    /* místa, kde lze stránku zalomit: začátky řádků tbody a začátky sekcí */
+    const cuts = [];
+    doc.querySelectorAll('tbody tr, .ptable').forEach(e => cuts.push(rel(e.getBoundingClientRect()).y));
+    const total = base.height, theads = [];
+    doc.querySelectorAll('table').forEach(tb => { const h = tb.querySelector('thead'); if (h) { const r = rel(h.getBoundingClientRect()); theads.push({ tid: theadId.get(h), top: r.y, h: r.h, ty: rel(tb.getBoundingClientRect()).y, bottom: rel(tb.getBoundingClientRect()).y + rel(tb.getBoundingClientRect()).h }); } });
+    const K = 3, MM = PW / 190, PWpx = 210 * MM * K, PHpx = 297 * MM * K, M = 10 * MM * K, areaH = 277 * MM;   // areaH v px dokumentu
+    const pages = []; let y0 = 0;
+    while (y0 < total - 0.5) {
+      const th = theads.find(t => y0 > t.ty + t.h + 1 && y0 < t.bottom - 1), hh = th ? th.h : 0;     // pokračování tabulky: znovu záhlaví
+      const lim = y0 + areaH - hh;
+      let y1 = total;
+      if (total > lim) { const c = cuts.filter(v => v > y0 + 20 && v <= lim + 0.5); y1 = c.length ? Math.max(...c) : lim; }
+      const [cv, ctx] = newPageCanvas(Math.round(PWpx), Math.round(PHpx));
+      const draw = (list, dy) => {
+        for (const o of list) {
+          if (o.t === 'r') { ctx.fillStyle = o.c; ctx.fillRect(M + o.x * K, M + (o.y + dy) * K, o.w * K, o.h * K); }
+          else { ctx.font = o.f.replace(/(\d+(\.\d+)?)px/, (_, n) => (parseFloat(n) * K) + 'px'); ctx.fillStyle = o.c; ctx.textBaseline = 'middle'; ctx.fillText(o.s, M + o.x * K, M + (o.y + o.h / 2 + dy) * K); }
+        }
+      };
+      if (th) draw(ops.filter(o => o.tid === th.tid), -th.top);
+      draw(ops.filter(o => o.y >= y0 - 0.5 && o.y + (o.t === 'r' ? 0 : o.h / 2) < y1 - 0.5 && !(th && o.tid === th.tid && false)), hh - y0);
+      pages.push(await canvasJpeg(cv, 0.9));
+      if (y1 <= y0) break;
+      y0 = y1;
+    }
+    return pages;
+  } finally { host.remove(); }
+}
+
+async function makePdf(orient, name) {
+  const pages = orient === 'landscape' ? await schemaPages() : await protocolPages();
+  if (!pages.length) throw new Error('Není co exportovat.');
+  const blob = orient === 'landscape' ? buildPdf(pages, 297, 210) : buildPdf(pages, 210, 297);
+  showPdfDialog(blob, name || (orient === 'landscape' ? 'schema.pdf' : 'protokol.pdf'));
+}
+/* sdílení musí vyjít přímo z klepnutí uživatele, proto se PDF nejdřív sestaví a pak se nabídne tlačítkem */
+function showPdfDialog(blob, name, error) {
+  const dlg = el('dialog', { class: 'pdfdlg' });
+  const url = blob ? URL.createObjectURL(blob) : '';
+  const close = () => { dlg.close(); dlg.remove(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); };
+  const file = blob ? new File([blob], name, { type: 'application/pdf' }) : null;
+  dlg.append(el('h2', null, error ? 'PDF' : 'PDF je hotové'), el('p', { class: 'hint' }, error || (name + ' · ' + Math.round(blob.size / 1024) + ' kB')),
+    el('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:14px' },
+      blob ? el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+        window.open(url, '_blank');
+      } }, 'Sdílet / uložit') : null,
+      blob ? el('button', { type: 'button', class: 'btn', onclick: () => window.open(url, '_blank') }, 'Otevřít') : null,
+      el('button', { type: 'button', class: 'btn', onclick: close }, 'Zavřít')));
+  document.body.append(dlg); dlg.showModal();
 }
