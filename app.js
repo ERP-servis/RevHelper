@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 46;
+const VERSION = 47;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1905,7 +1905,7 @@ function showPdfDialog(blob, name, error) {
   dlg.append(el('h2', null, error ? 'PDF' : 'PDF je hotové'), el('p', { class: 'hint' }, error || (name + ' · ' + Math.round(blob.size / 1024) + ' kB')),
     el('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:14px' },
       blob ? el('button', { type: 'button', class: 'btn primary', onclick: async () => {
-        if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
         window.open(url, '_blank');
       } }, 'Sdílet / uložit') : null,
       blob ? el('button', { type: 'button', class: 'btn', onclick: () => window.open(url, '_blank') }, 'Otevřít') : null,
