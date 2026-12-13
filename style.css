@@ -344,3 +344,8 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .treebar { padding: 12px 12px 0; display: flex; }
 .treebar .btn { flex: 1; }
 .treebar[hidden], #addBuilding[hidden] { display: none !important; }
+
+/* sbalitelné sekce detailu přístroje a rozvaděče */
+.fold > summary { padding: 10px 14px; min-height: 44px; }
+.fold .foldbody { padding-bottom: 14px; }
+.fold .foldbody > :first-child { margin-top: 4px; }

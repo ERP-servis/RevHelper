@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 54;
+const VERSION = 55;
 const BUILD_DATE = '13. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -712,6 +712,14 @@ async function flush() {
 }
 
 /* ---------- detail ---------- */
+/* sbalitelná sekce detailu (parametry, naměřené hodnoty); stav otevřeno / sbaleno se pamatuje po sekcích */
+const foldState = (() => { try { return JSON.parse(localStorage.getItem('foldOpen') || '{}') || {}; } catch (e) { return {}; } })();
+function fold(key, title, body) {
+  const d = el('details', { class: 'panel lpanel fold' }, el('summary', null, el('h3', null, title)), el('div', { class: 'foldbody' }, body));
+  d.open = foldState[key] !== false;
+  d.addEventListener('toggle', () => { foldState[key] = d.open; try { localStorage.setItem('foldOpen', JSON.stringify(foldState)); } catch (e) {} });
+  return d;
+}
 function field(label, control, cls) {
   return el('label', { class: 'fld' + (cls ? ' ' + cls : '') }, el('span', { class: 'flabel' }, label), control);
 }
@@ -854,10 +862,10 @@ function renderDetail() {
       const L = DEVICE_LAYOUT[kindSel.value] || DEVICE_LAYOUT.mcb;
       devBox.textContent = '';
       devBox.append(
-        el('div', { class: 'panel' }, el('h3', null, 'Přístroj'), el('div', { style: 'margin-top:10px' }, field('Druh přístroje', kindSel)),
+        fold('dev', 'Přístroj', [el('div', { style: 'margin-top:10px' }, field('Druh přístroje', kindSel)),
           el('div', { class: 'grid2' }, L.prot.map(k => FIELDS[k]())),
-          kindSel.value === 'rcd' ? el('p', { class: 'hint', style: 'margin-top:10px' }, (() => { if (isMainDev(n)) return 'Hlavní chránič: chrání všechny přístroje v tomto rozvaděči.'; const p = protectedBy(n); return p.length ? 'Chrání: ' + p.map(x => x.name).join(', ') : 'Zatím nechrání žádný přístroj. Vazbu nastavíš u jističe v poli „Chráněno chráničem“.'; })()) : null),
-        el('div', { class: 'panel' }, el('h3', null, 'Naměřené hodnoty'), el('div', { class: 'grid2' }, L.meas.map(k => FIELDS[k]()))));
+          kindSel.value === 'rcd' ? el('p', { class: 'hint', style: 'margin-top:10px' }, (() => { if (isMainDev(n)) return 'Hlavní chránič: chrání všechny přístroje v tomto rozvaděči.'; const p = protectedBy(n); return p.length ? 'Chrání: ' + p.map(x => x.name).join(', ') : 'Zatím nechrání žádný přístroj. Vazbu nastavíš u jističe v poli „Chráněno chráničem“.'; })()) : null]),
+        fold('meas', 'Naměřené hodnoty', el('div', { class: 'grid2' }, L.meas.map(k => FIELDS[k]()))));
       refreshLimits();
     };
     kindSel.addEventListener('change', () => { d.kind = kindSel.value; touch(n.id); fillDev(); });
@@ -946,7 +954,7 @@ function renderDetail() {
         return s;
       };
       const feedFx = feedInfo(n), lockIn = (v, label) => el('input', { type: 'text', value: v, disabled: true, 'aria-label': label });
-      const measBox = el('div', { class: 'panel' });
+      const measBox = el('div');
       const fillMeas = () => {
         measBox.textContent = '';
         const three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
@@ -954,12 +962,12 @@ function renderDetail() {
         const cells = [volt('u1', 'L1')];
         if (three) cells.push(volt('u2', 'L2'), volt('u3', 'L3'));
         if (!cls2) cells.push(field('Impedance Z [Ω]', bin('z', 'Impedance v rozvaděči', { inputmode: 'decimal' })));
-        measBox.append(el('h3', null, 'Naměřené hodnoty rozvaděče'),
+        measBox.append(
           el('p', { class: 'hint', style: 'margin:6px 0 10px' }, 'Napětí fáze proti N: ' + BOARD_VOLT_HINT + (three ? '' : ' (jednofázový rozvaděč: jen L1)') + (cls2 ? '. U rozvaděče 2. třídy se impedance neměří.' : '.')),
           el('div', { class: 'grid2' }, cells));
       };
       box.append(
-        el('div', { class: 'panel' }, el('h3', null, 'Rozvaděč'), el('div', { class: 'grid2', style: 'margin-top:10px' },
+        fold('board', 'Rozvaděč', el('div', { class: 'grid2', style: 'margin-top:10px' },
           field('Výrobce', combo(bin('manufacturer', 'Výrobce rozvaděče'), 'boardMakers'), 'full'),
           field('Typ', bin('type', 'Typ rozvaděče')),
           field('Výrobní číslo', bin('serial', 'Výrobní číslo')),
@@ -974,7 +982,7 @@ function renderDetail() {
           feedFx.linked ? field('Přívod (kabel, vodič) – z přístroje', lockIn(feedFx.cable, 'Přívod rozvaděče (z přístroje)'), 'full') : field('Přívod (kabel, vodič)', combo(bin('feed', 'Přívod rozvaděče', { placeholder: 'např. CYKY-J 5×16' }), 'cables'), 'full'),
           feedFx.linked ? field('Jištění přívodu – z přístroje', lockIn(feedFx.prot, 'Jištění přívodu (z přístroje)'), 'full') : field('Jištění přívodu', bin('feedProt', 'Jištění přívodu', { placeholder: 'např. B 63 A, gG 63 A' }), 'full'),
           (() => { const c = el('input', { type: 'checkbox', 'aria-label': 'Výrobní štítek chybí' }); c.checked = !!b.noPlate; c.addEventListener('change', () => { b.noPlate = c.checked; touch(n.id); }); return el('label', { class: 'chk full' }, c, el('span', null, 'Výrobní štítek chybí')); })())),
-        measBox);
+        fold('boardmeas', 'Naměřené hodnoty rozvaděče', measBox));
       fillMeas();
     }
     sec.append(content);
