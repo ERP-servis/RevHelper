@@ -6,7 +6,7 @@ const Schema = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const W = 276, H = 189;
   const COLS = 10, CW = 23, X0 = 34;          // přístrojů na listu, šířka sloupce, začátek sběrnice
-  const XF = 22, YB = 56, Y2 = 84, YL = 96, CT = 116, TY = 126;  // přívod (x), hlavní sběrnice, sběrnice za chráničem, značky přístrojů, spotřebiče, tabulka
+  const XF = 22, YB = 60, Y2 = 88, YL = 100, CT = 120, TY = 129;  // přívod (x), hlavní sběrnice, sběrnice za chráničem, značky přístrojů, spotřebiče, tabulka
   const FONT = 'Arial, Helvetica, sans-serif';
 
   function s(tag, attrs, ...kids) {
@@ -53,6 +53,7 @@ const Schema = (() => {
       case 'rcd': return { kind: 'Chránič (RCD)', spec: join([t(d, 'rcdType') && 'typ ' + t(d, 'rcdType'), A, mA]), par: join([t(d, 'poles'), t(d, 'rcdVer'), t(d, 'manufacturer')]) };
       case 'rcbo': return { kind: 'Jistič-chránič', spec: join([ch, A, mA, t(d, 'rcdType') && 'typ ' + t(d, 'rcdType')]), par: join([t(d, 'poles'), icn, t(d, 'manufacturer')]) };
       case 'spd': return { kind: 'Přepěťová ochrana', spec: join([t(d, 'spdType'), t(d, 'uc') && 'Uc ' + t(d, 'uc') + ' V']), par: join([t(d, 'up') && 'Up ' + t(d, 'up') + ' kV', t(d, 'spdIn') && 'In ' + t(d, 'spdIn') + ' kA', t(d, 'manufacturer')]) };
+      case 'switch': return { kind: 'Vypínač', spec: A, par: join([t(d, 'poles'), t(d, 'manufacturer')]) };
       case 'fuse': return { kind: 'Pojistka', spec: join([t(d, 'fuseType'), t(d, 'fuseSize'), A]), par: t(d, 'manufacturer') };
       case 'other': return { kind: 'Jiný přístroj', spec: A, par: join([t(d, 'poles'), t(d, 'manufacturer')]) };
       default: return { kind: 'Jistič', spec: join([ch, A], ' '), par: join([t(d, 'poles'), icn, t(d, 'manufacturer')]) };
@@ -77,7 +78,8 @@ const Schema = (() => {
     }
     g.append(line(cx, yTop, cx, P), line(cx, L, cx, yEnd));
     g.append(line(cx, P, cx - 2.8, L - 1));                                                    // pohyblivý kontakt
-    g.append(line(cx - 1.1, P - 1.1, cx + 1.1, P + 1.1), line(cx - 1.1, P + 1.1, cx + 1.1, P - 1.1));   // křížek = jistič / odpínač s vypínací schopností
+    if (k === 'switch') g.append(line(cx - 2.6, (P + L) / 2 + 0.2, cx - 0.2, (P + L) / 2 + 0.2, 0.5), s('circle', { cx, cy: P, r: 0.6, fill: '#fff', 'stroke-width': 0.3 }));   // vypínač: kontakt s příčkou
+    else g.append(line(cx - 1.1, P - 1.1, cx + 1.1, P + 1.1), line(cx - 1.1, P + 1.1, cx + 1.1, P - 1.1));   // křížek = jistič
     const mid = (P + L) / 2;
     if (k === 'mcb' || k === 'rcbo') {                                                         // tepelná a zkratová spoušť
       g.append(dash(cx - 1.4, mid, cx + 2.2, mid), rect(cx + 2.2, mid - 1.8, 2.6, 3.6, { fill: '#fff', 'stroke-width': 0.35 }));
@@ -94,7 +96,7 @@ const Schema = (() => {
   /* spotřebič na konci obvodu: zásuvka (miska), svítidlo (kruh s křížem), podružný rozvaděč (rámeček), jinak čtverec */
   function consumer(g, cx, y, loadTxt, subId) {
     if (subId) { g.append(rect(cx - 9, y, 18, 7, { fill: '#fff', 'stroke-width': 0.5 }), txt(cx, y + 4.8, subId, { size: 2.6, bold: true, max: 16 })); return; }
-    if (/zásuvk/i.test(loadTxt)) g.append(s('path', { d: `M${cx - 3} ${y} A3 3 0 0 0 ${cx + 3} ${y}`, fill: '#fff', 'stroke-width': 0.4 }));
+    if (/zásuvk/i.test(loadTxt)) g.append(s('path', { d: `M${cx - 3} ${y + 3} A3 3 0 0 1 ${cx + 3} ${y + 3}`, fill: 'none', 'stroke-width': 0.4 }));
     else if (/sv[eě]tl|osv[eě]tl|žárovk|lamp/i.test(loadTxt)) g.append(s('circle', { cx, cy: y + 3, r: 3, fill: '#fff', 'stroke-width': 0.4 }), line(cx - 2.1, y + 0.9, cx + 2.1, y + 5.1), line(cx - 2.1, y + 5.1, cx + 2.1, y + 0.9));
     else g.append(rect(cx - 3, y, 6, 6, { fill: '#fff', 'stroke-width': 0.4 }));
   }
@@ -127,24 +129,24 @@ const Schema = (() => {
       ['PEN / 2. třída', t(b, 'prot')], ['Soustava', t(b, 'sys')]];
     if (b.noPlate) items.push(['Štítek', 'chybí']);
     items.push(['Přívod', feed.cable], ['Jištění přívodu', feed.prot]);
+    if (main) items.push(['Hlavní přístroj', splitName(main.name).id + ' · ' + kindInfo(main.device || {}).kind + ' ' + kindInfo(main.device || {}).spec]);
     if (fd) items.push(['Napájen z', feed.from]);
-    if (main) items.push(['Hlavní chránič', splitName(main.name).id + ' · ' + kindInfo(main.device || {}).spec]);
     const note = first(bn.description);
     if (note) items.push(['Poznámka', note]);
     infoTable(g, 6, 6, 186, 'Údaje o rozvaděči', items);
 
     /* přívod, hlavní chránič na přívodu, hlavní sběrnice */
     const n = cols.length, xe = Math.max(X0 + n * CW, XF + 40), cxOf = i => X0 + i * CW + CW / 2;
-    g.append(s('path', { d: `M${XF - 1.6} 36 L${XF} 32.4 L${XF + 1.6} 36 Z`, fill: '#000', 'stroke-width': 0.2 }));
-    g.append(T(XF + 3, 34, 'NAPÁJENÍ', { size: 1.5, anchor: 'start', fill: '#555' }));
-    g.append(T(XF + 3, 37.2, 'Přívod: ' + join([feed.cable, feed.prot], ' · '), { size: 2, bold: true, anchor: 'start', max: 120 }));
-    if (fd) g.append(T(XF + 3, 40.2, 'napájen z ' + feed.from.split(' (')[0], { size: 1.9, anchor: 'start', max: 80 }));
+    g.append(s('path', { d: `M${XF - 1.6} 40 L${XF} 36.4 L${XF + 1.6} 40 Z`, fill: '#000', 'stroke-width': 0.2 }));
+    g.append(T(XF + 3, 38, 'NAPÁJENÍ', { size: 1.5, anchor: 'start', fill: '#555' }));
+    g.append(T(XF + 3, 41.2, 'Přívod: ' + join([feed.cable, feed.prot], ' · '), { size: 2, bold: true, anchor: 'start', max: 120 }));
+    if (fd) g.append(T(XF + 3, 44.2, 'napájen z ' + feed.from.split(' (')[0], { size: 1.9, anchor: 'start', max: 80 }));
     if (main) {
       const md = main.device || newDevice();
-      symbol(g, XF, md, 37, 36, YB, true);
-      g.append(T(XF + 3.6, 44, splitName(main.name).id, { size: 2.4, bold: true, anchor: 'start', max: 20 }),
-        T(XF + 3.6, 46.8, join([t(md, 'rated') && t(md, 'rated') + ' A', t(md, 'rcdIn') && t(md, 'rcdIn') + ' mA', t(md, 'rcdVer').startsWith('Selektivní') ? 'S' : ''], ' · '), { size: 1.8, anchor: 'start', max: 30 }));
-    } else g.append(line(XF, 36, XF, YB, 0.6));
+      symbol(g, XF, md, 41, 40, YB, true);
+      g.append(T(XF + 3.6, 48, splitName(main.name).id, { size: 2.4, bold: true, anchor: 'start', max: 20 }),
+        T(XF + 3.6, 50.8, ['rcd', 'rcbo'].includes(md.kind) ? join([t(md, 'rated') && t(md, 'rated') + ' A', t(md, 'rcdIn') && t(md, 'rcdIn') + ' mA', t(md, 'rcdVer').startsWith('Selektivní') ? 'S' : ''], ' · ') : first(kindInfo(md).spec), { size: 1.8, anchor: 'start', max: 30 }));
+    } else g.append(line(XF, 40, XF, YB, 0.6));
     g.append(line(XF, YB, xe, YB, 1.3));
     const ph = three ? '3/N/PE' : (b.phases === '1fáz' ? '1/N/PE' : '');
     g.append(T(xe, YB - 2.2, join([ph && ph + ' ~', t(b, 'fn') && t(b, 'fn') + ' Hz', t(b, 'un') && t(b, 'un') + ' V', t(b, 'sys')], ' '), { size: 2, anchor: 'end', max: 90 }));
@@ -212,7 +214,7 @@ const Schema = (() => {
   /* sestaví dokument jednoho rozvaděče (více listů jen tehdy, když se přístroje nevejdou na jeden) */
   function build(bn, job) {
     const cm = childMap(), plan = [];
-    const main = mainRcdIn(bn.id), devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit' && k !== main);
+    const main = mainDevIn(bn.id), devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit' && k !== main);
     /* pořadí sloupců: chránič a za ním jističe, které chrání (skupina se nedělí mezi listy, dokud se vejde) */
     const protd = new Set(devs.filter(x => protectorOf(x)).map(x => x.id)), groups = [];
     for (const dn of devs) {
