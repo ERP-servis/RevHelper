@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 51;
+const VERSION = 52;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -378,11 +378,24 @@ function feedInfo(b) {
   const x = b.board || {};
   return { cable: String(x.feed || '').trim(), prot: String(x.feedProt || '').trim(), from: '', linked: false };
 }
+/* poznámka o ochraně přístroje pro strom a seznamy: hlavní přístroj, předřazený chránič, které přístroje chránič chrání */
+function protNote(n) {
+  if (n.type !== 'circuit' || !n.device) return '';
+  if (isMainDev(n)) return mainName(n.device);
+  const ids = x => splitDesig(x.name), p = [];
+  const mr = mainRcdIn(n.parentId), pr = protectorOf(n);
+  if (mr && mr !== n) p.push(ids(mr));
+  if (pr && pr !== mr) p.push(ids(pr));
+  const out = p.length ? ['chráněn ' + p.join(', ')] : [];
+  if (n.device.kind === 'rcd') { const m = protectedBy(n); if (m.length) out.push('chrání ' + m.map(ids).join(', ')); }
+  return out.join(' · ');
+}
 function summary(n) {
   const fd = feederOf(n);
   if (fd) { const mb = nodes.get(fd.parentId); return 'Podružný · napájen z ' + fd.name + (mb && mb.type === 'board' ? ' (' + mb.name + ')' : ''); }
-  if (n.type === 'circuit') { const fb = fedBoardOf(n); if (fb) { const base = baseSummary(n); return (base ? base + ' · ' : '') + 'napájí ' + fb.name; } }
-  return baseSummary(n);
+  const parts = [baseSummary(n)];
+  if (n.type === 'circuit') { const fb = fedBoardOf(n); if (fb) parts.push('napájí ' + fb.name); parts.push(protNote(n)); }
+  return parts.filter(Boolean).join(' · ');
 }
 /* ---------- navigace ---------- */
 let lastRouted = null;
