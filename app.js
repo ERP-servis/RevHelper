@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 44;
+const VERSION = 45;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -434,13 +434,13 @@ function route(force) {
     revokeThumbs();
     act.append(
       el('button', { type: 'button', class: 'btn', onclick: () => { const nd = r.id && nodes.get(r.id); if (nd) go(nd.id); else nav('#/zakazky'); } }, 'Zpět'),
-      el('button', { type: 'button', class: 'btn primary', onclick: () => window.print() }, 'Tisk / PDF'));
+      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('landscape') }, 'Tisk / PDF'));
     renderSchema(r.id);
   } else if (r.v === 'prot') {
     revokeThumbs();
     act.append(
       el('button', { type: 'button', class: 'btn', onclick: () => nav('#/zakazky') }, 'Zpět'),
-      el('button', { type: 'button', class: 'btn primary', onclick: () => window.print() }, 'Tisk / PDF'));
+      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('portrait') }, 'Tisk / PDF'));
     renderProtocol();
   } else if (r.v === 'tree') {
     lastTreeHash = key;
@@ -1761,3 +1761,11 @@ init();
 
 /* Safari na iPhonu: zákaz přiblížení stránky gestem dvěma prsty (plátno Hromosvodu má vlastní zoom) */
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+
+/* tisk: orientace stránky podle dokumentu (schéma A4 na šířku, protokol A4 na výšku) */
+function printDoc(orient) {
+  let st = document.getElementById('pageStyle');
+  if (!st) { st = document.createElement('style'); st.id = 'pageStyle'; document.head.append(st); }
+  st.textContent = '@page { size: A4 ' + orient + '; margin: 10mm; }';
+  window.print();
+}
