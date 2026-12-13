@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 47;
+const VERSION = 48;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -446,7 +446,7 @@ function route(force) {
     lastTreeHash = key;
     try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
     const blocked = !!gate('elektro');
-    if (!blocked) act.append(el('button', { type: 'button', class: 'btn primary', onclick: () => openAdd(null, 'building', 'tree') }, '+ Budova'));
+    const ab = $('#addBuilding'); if (ab) ab.hidden = blocked;
     selId = blocked ? null : r.id;
     if (selId && nodes.has(selId) && rootJob(nodes.get(selId)) !== activeJob) selId = null;
     if (selId && nodes.has(selId)) {
@@ -716,15 +716,14 @@ function renderDetail() {
   openCombo = null;
   const pane = $('#detailPane');
   revokeThumbs(); pane.textContent = ''; savedEl = null; savedFor = null;
-  const back = () => el('button', { type: 'button', class: 'btn small only-narrow', onclick: () => go(null) }, '‹ Strom');
   if (gate('elektro')) { pane.append(el('div', { class: 'placeholder' })); return; }
   if (!selId) {
-    pane.append(el('div', { class: 'placeholder' }, el('p', null, 'Vyber položku ve stromu vlevo.'), el('p', null, 'Nebo přidej novou budovu tlačítkem „+ Budova“ nahoře.')));
+    pane.append(el('div', { class: 'placeholder' }, el('p', null, 'Vyber položku ve stromu vlevo.'), el('p', null, 'Nebo přidej novou budovu tlačítkem „+ Budova“ nad stromem.')));
     return;
   }
   const n = nodes.get(selId);
   if (!n) {
-    pane.append(el('div', { class: 'detail' }, back(), el('div', { class: 'placeholder' }, el('p', null, 'Položka nebyla nalezena, možná byla smazána.'))));
+    pane.append(el('div', { class: 'detail' }, el('div', { class: 'placeholder' }, el('p', null, 'Položka nebyla nalezena, možná byla smazána.'))));
     return;
   }
   const d = n.device;
@@ -737,7 +736,7 @@ function renderDetail() {
   nameIn.addEventListener('input', () => { n.name = nameIn.value; curCrumb.textContent = nameIn.value; touch(n.id); });
 
   const box = el('div', { class: 'detail' },
-    el('div', { class: 'crumbs' }, back()), crumbs,
+    crumbs,
     el('div', { class: 'dhead' }, icon(n.type, 'tico ' + n.type), el('h2', null, TYPE_NAME[n.type])),
     el('div', { class: 'panel' }, field('Název', nameIn)));
   { const fd = feederOf(n); if (fd) { const mb = nodes.get(fd.parentId);
@@ -1677,7 +1676,7 @@ function buildShell() {
       el('section', { id: 'protView', hidden: true, 'aria-label': 'Měřicí protokol' }),
       el('section', { id: 'schemaView', hidden: true, 'aria-label': 'Schéma rozvaděče' }),
       el('section', { id: 'shell', 'data-show': 'tree', hidden: true },
-        el('aside', { id: 'treePane', 'aria-label': 'Strom objektů' }, el('div', { id: 'treeScroll' })),
+        el('aside', { id: 'treePane', 'aria-label': 'Strom objektů' }, el('div', { class: 'treebar' }, el('button', { type: 'button', class: 'btn primary', id: 'addBuilding', onclick: () => openAdd(null, 'building', 'tree') }, '+ Budova')), el('div', { id: 'treeScroll' })),
         el('section', { id: 'detailPane', 'aria-label': 'Detail položky' })),
       el('section', { id: 'drawView', hidden: true, 'aria-label': 'Hromosvod' },
         el('div', { id: 'hromEmpty', hidden: true }),

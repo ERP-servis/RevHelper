@@ -342,3 +342,6 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .pdfmode .pname, .pdfmode .pparams { min-width: 0; }
 .pdfmode h2 { font-size: 13pt; }
 .pdfmode h3 { font-size: 10pt; }
+.treebar { padding: 12px 12px 0; display: flex; }
+.treebar .btn { flex: 1; }
+.treebar[hidden], #addBuilding[hidden] { display: none !important; }

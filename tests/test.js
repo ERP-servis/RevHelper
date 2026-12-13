@@ -57,12 +57,12 @@ async function suite(browser, cfg) {
   if (cfg.theme === 'dark') check(`[${L}] data-theme=dark z localStorage`, await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark');
   // karty bez vybrané zakázky
   await page.click('#tabRev');
-  check(`[${L}] Elektroinstalace bez zakázky: výzva a žádné + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Není vybraná zakázka' }).isVisible() && await page.locator('#topActions .primary').count() === 0);
+  check(`[${L}] Elektroinstalace bez zakázky: výzva a žádné + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Není vybraná zakázka' }).isVisible() && !(await page.locator('#addBuilding').isVisible()));
   await page.click('#tabDraw');
   check(`[${L}] Hromosvod bez zakázky: výzva`, await page.locator('#hromEmpty', { hasText: 'Není vybraná zakázka' }).isVisible());
   // zakázka: elektroinstalace i hromosvod
   await page.click('#tabJobs');
-  await page.click('#topActions .primary');
+  await page.click('#addBuilding');
   await page.fill('#jobCustomer', 'Test a.s.');
   await page.fill('#jobAddress', 'Testovací 1, Brno');
   await page.fill('#jobIco', '12345678');
@@ -72,11 +72,11 @@ async function suite(browser, cfg) {
   await page.waitForFunction(() => !document.getElementById('dlgJob').open);
   check(`[${L}] zakázka vytvořena a vybrána`, (await page.locator('.job.active .jname').textContent()) === 'Test a.s.' && (await page.locator('.job.active .tag').allTextContents()).join() === 'Elektroinstalace,Hromosvod');
   await page.click('#tabRev');
-  check(`[${L}] strom zakázky je prázdný, v liště jen + Budova`, await page.locator('#treeScroll .empty', { hasText: 'Zatím tu nic není' }).isVisible() && await page.locator('#topActions button').count() === 1);
+  check(`[${L}] strom zakázky je prázdný, + Budova nad stromem`, await page.locator('#treeScroll .empty', { hasText: 'Zatím tu nic není' }).isVisible() && await page.locator('#addBuilding').isVisible());
   check(`[${L}] pod titulkem je název zakázky`, (await page.textContent('#topSub')) === 'Test a.s. · 2026/001', await page.textContent('#topSub'));
 
   // budova (po vytvoření se hned otevře, typ se nevybírá)
-  await page.click('#topActions .primary');
+  await page.click('#addBuilding');
   check(`[${L}] nová budova: dialog bez výběru typu`, (await page.textContent('#addTitle')) === 'Nová budova' && await page.locator('#addType').count() === 0);
   await addDialog(page, null, 'Budova A');
   check(`[${L}] nová budova se otevřela v detailu`, (await page.locator('#detailPane .dhead h2').textContent()) === 'Budova');
@@ -170,13 +170,13 @@ async function suite(browser, cfg) {
   // úzké/široké rozložení
   if (narrow(page)) {
     check(`[${L}] úzké: strom je skrytý, detail vidět`, !(await page.locator('#treePane').isVisible()) && await page.locator('#detailPane').isVisible());
-    await page.locator('#detailPane .only-narrow').click();
+    await page.locator('#detailPane .crumbs a').first().click();
     await page.waitForFunction(() => document.getElementById('shell').dataset.show === 'tree');
-    check(`[${L}] úzké: „‹ Strom“ vrátí strom`, await page.locator('#treePane').isVisible() && !(await page.locator('#detailPane').isVisible()));
+    check(`[${L}] úzké: odkaz „Strom“ v cestě vrátí strom`, await page.locator('#treePane').isVisible() && !(await page.locator('#detailPane').isVisible()));
     await page.screenshot({ path: `/tmp/shots/${L}-tree.png` });
     await openNode(page, 'Obvod 1');
   } else {
-    check(`[${L}] široké: strom i detail viditelné, „‹ Strom“ skryté`, await page.locator('#treePane').isVisible() && await page.locator('#detailPane').isVisible() && !(await page.locator('#detailPane .only-narrow').isVisible()));
+    check(`[${L}] široké: strom i detail viditelné`, await page.locator('#treePane').isVisible() && await page.locator('#detailPane').isVisible());
     await page.screenshot({ path: `/tmp/shots/${L}-tree.png` });
   }
 
