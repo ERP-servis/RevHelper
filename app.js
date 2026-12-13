@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 49;
+const VERSION = 50;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1600,7 +1600,7 @@ function renderProtocol() {
   };
   for (const b of jobRoots(cm)) walk(b, []);
   if (!tables) doc.append(el('p', { class: 'pempty' }, 'Zatím není co vypsat. Přidej přístroje do rozvaděčů v kartě Elektroinstalace.'));
-  v.append(doc);
+  v.append(doc); fitSheets();
 }
 
 /* ---------- jednopólové schéma (tisk / PDF) ---------- */
@@ -1614,6 +1614,7 @@ function renderSchema(id) {
   if (!nd || nd.type !== 'board') { v.append(el('p', { class: 'pempty' }, 'Schéma se vytváří pro jeden rozvaděč: otevři rozvaděč v kartě Elektroinstalace a klepni na „Jednopólové schéma“.')); return; }
   const doc = Schema.build(nd, jobOf());
   v.append(el('p', { class: 'hint noprint', style: 'margin:0 0 10px' }, 'Počet listů: ' + doc.sheets + '. Tisk na A4 na šířku (Tisk / PDF). Údaje se berou z karty Elektroinstalace, kabel a jištění přívodu podružného rozvaděče z napájejícího přístroje.'), doc.el);
+  fitSheets();
 }
 
 /* ukázková zakázka se všemi poli: hlavní rozvaděč, dva podružné (jeden 2. třídy, jednofázový) a přístroje všech druhů.
@@ -1826,7 +1827,7 @@ async function protocolPages() {
   const src = document.querySelector('#protView .protdoc');
   if (!src) throw new Error('Protokol není zobrazený.');
   const PW = 718, host = el('div', { class: 'pdfhost' });             // 190 mm ≈ 718 px
-  const doc = src.cloneNode(true); doc.classList.add('pdfmode');
+  const doc = src.cloneNode(true); doc.classList.add('pdfmode'); doc.style.zoom = '';
   host.append(doc); document.body.append(host);
   try {
     const ops = [], base = doc.getBoundingClientRect();
@@ -1918,3 +1919,14 @@ const setPageStyle = orient => {
   st.textContent = '@page { size: A4 ' + orient + '; margin: 10mm; }';
 };
 window.addEventListener('beforeprint', () => setPageStyle(/^#\/schema/.test(location.hash) ? 'landscape' : 'portrait'));
+
+/* náhled dokumentu na obrazovce je list A4 (protokol 794 px na výšku, schéma 1123 px na šířku); na užším displeji se zmenší */
+function fitSheets() {
+  for (const [sel, w, host] of [['.protdoc', 794, '#protView'], ['.schemadoc .sheet', 1123, '#schemaView']]) {
+    const h = document.querySelector(host);
+    if (!h || h.hidden || !h.clientWidth) continue;
+    const z = Math.min(1, (h.clientWidth - 28) / w);
+    h.querySelectorAll(sel).forEach(e => { e.style.zoom = z < 1 ? z : ''; });
+  }
+}
+window.addEventListener('resize', fitSheets);

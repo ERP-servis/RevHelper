@@ -260,17 +260,17 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 @media (prefers-reduced-motion: reduce) { #splash { transition: none; } }
 /* ---------- měřicí protokol ---------- */
 .jbtns { display: flex; flex-direction: column; gap: 6px; flex: none; }
-.protdoc { background: #fff; color: #111; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; min-width: min-content; max-width: 1400px; margin: 0 auto; }
-.protdoc h2 { font-size: 18px; margin-bottom: 10px; }
-.protdoc h3 { font-size: 13px; margin: 14px 0 6px; }
-.protdoc table { border-collapse: collapse; width: 100%; font-size: 12px; }
-.protdoc th, .protdoc td { border: 1px solid #555; padding: 3px 5px; text-align: left; vertical-align: top; }
+.protdoc { background: #fff; color: #111; border: 1px solid var(--line); border-radius: 2px; box-shadow: 0 1px 3px rgba(0,0,0,.25); padding: 38px; width: 794px; min-width: 0; max-width: none; margin: 0 auto; box-sizing: border-box; }  /* list A4 na výšku: 210 mm = 794 px, okraj 10 mm */
+.protdoc h2 { font-size: 13pt; margin-bottom: 10px; }
+.protdoc h3 { font-size: 10pt; margin: 14px 0 6px; }
+.protdoc table { border-collapse: collapse; width: 100%; font-size: 6.5pt; }
+.protdoc th, .protdoc td { border: 1px solid #555; padding: 1.5px 2px; text-align: left; vertical-align: top; }
 .protdoc th { background: #eceef1; font-weight: 600; }
 .protdoc th.grp { text-align: center; }
-.protdoc th.col, .protdoc td.val { text-align: center; white-space: nowrap; }
+.protdoc th.col, .protdoc td.val { text-align: center; white-space: normal; }
 .protdoc td.na { color: #999; }
-.protdoc .pname { min-width: 140px; font-weight: 600; }
-.protdoc .pparams { min-width: 200px; }
+.protdoc .pname { font-weight: 600; }
+.protdoc .pparams { }
 .protdoc .pempty { color: #555; }
 @page { size: A4 portrait; margin: 10mm; }
 @media print {
@@ -284,10 +284,10 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
   #protView[hidden] { display: none !important; }
   .noprint { display: none !important; }
   .schemadoc { display: block; }
-  .schemadoc .sheet { width: 276mm; min-width: 0; height: 189mm; border: 0; box-shadow: none; page-break-after: always; break-after: page; overflow: hidden; }
+  .schemadoc .sheet { width: 276mm; min-width: 0; height: 189mm; padding: 0; zoom: 1 !important; border: 0; box-shadow: none; page-break-after: always; break-after: page; overflow: hidden; }
   .schemadoc .sheet:last-child { page-break-after: auto; break-after: auto; }
   .schemadoc .sheetsvg { width: 276mm; height: 189mm; }
-  .protdoc { border: 0; padding: 0; max-width: none; min-width: 0; }
+  .protdoc { border: 0; padding: 0; width: auto; box-shadow: none; zoom: 1 !important; }
   .protdoc table { font-size: 6.5pt; width: 100%; table-layout: auto; }
   .protdoc th, .protdoc td { padding: 1.5px 2px; }
   .protdoc th.col, .protdoc td.val { white-space: normal; }
@@ -329,13 +329,12 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 /* jednopólové schéma */
 #schemaView { overflow: auto; padding: 14px; }
 .schemadoc { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
-.schemadoc .sheet { background: #fff; border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.25); min-width: 1100px; width: 1100px; max-width: none; }
+.schemadoc .sheet { background: #fff; border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.25); width: 1123px; height: 794px; padding: 38px; box-sizing: border-box; flex: none; }   /* list A4 na šířku: 297 × 210 mm */
 .schemadoc .sheetsvg { display: block; width: 100%; height: auto; }
-@media (min-width: 1500px) { .schemadoc .sheet { width: 1350px; } }
 
 /* protokol vykreslený do PDF (iPhone): vzhled jako při tisku na A4 na výšku, mimo obrazovku */
 .pdfhost { position: absolute; left: -30000px; top: 0; width: 718px; background: #fff; color: #000; }
-.protdoc.pdfmode { width: 718px; max-width: 718px; min-width: 0; border: 0; padding: 0; background: #fff; color: #000; }
+.protdoc.pdfmode { width: 718px; max-width: 718px; min-width: 0; border: 0; padding: 0; box-shadow: none; margin: 0; background: #fff; color: #000; }
 .pdfmode table { font-size: 6.5pt; width: 100%; table-layout: auto; }
 .pdfmode th, .pdfmode td { padding: 1.5px 2px; }
 .pdfmode th.col, .pdfmode td.val { white-space: normal; }
