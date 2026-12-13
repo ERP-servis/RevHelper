@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 55;
+const VERSION = 56;
 const BUILD_DATE = '13. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -912,9 +912,9 @@ function renderDetail() {
         kids.length > 1 ? el('div', { class: 'mv' }, mvBtn(k, i, -1, '▲', 'Posunout nahoru'), mvBtn(k, i, 1, '▼', 'Posunout dolů')) : null)))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.'));
     };
     fillKids();
-    const head = el('div', { class: 'sec-head' }, el('h3', null, 'Obsah'),
-      isBoard ? null : el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'board', 'tree') }, '+ Rozvaděč'));
-    const sec = el('section', null, head);
+    const addBld = isBoard ? null : el('button', { type: 'button', class: 'btn small', style: 'margin-bottom:8px', onclick: () => openAdd(n.id, 'board', 'tree') }, '+ Rozvaděč');
+    let quick = null;
+    const sec = el('section', null);
     if (isBoard) {
       // rychlé přidávání přístrojů za sebou: vybrat druh, napsat název, Enter, pole zůstane pro další
       let lastKind = 'mcb'; try { lastKind = localStorage.getItem('lastKind') || 'mcb'; } catch (e) {}
@@ -934,7 +934,7 @@ function renderDetail() {
         if (c) { inp.value = ''; fillKids(); renderTree(); }
         inp.focus();
       };
-      sec.append(el('form', { class: 'quickadd', onsubmit: addDevice }, kindPick, inp, el('button', { type: 'submit', class: 'btn' }, '+ Přístroj')));
+      quick = el('form', { class: 'quickadd', onsubmit: addDevice }, kindPick, inp, el('button', { type: 'submit', class: 'btn' }, '+ Přístroj'));
     }
     if (isBoard) {
       // údaje o rozvaděči a jeho naměřené hodnoty (napětí podle počtu fází, impedance jen u rozvaděče, který není 2. třídy)
@@ -985,7 +985,7 @@ function renderDetail() {
         fold('boardmeas', 'Naměřené hodnoty rozvaděče', measBox));
       fillMeas();
     }
-    sec.append(content);
+    sec.append(fold('content', 'Obsah', [addBld, quick, content]));
     box.append(sec);
   }
 
