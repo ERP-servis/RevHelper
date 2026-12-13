@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 50;
+const VERSION = 51;
 const BUILD_DATE = '12. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1431,18 +1431,26 @@ async function createBackup(withPhotos) {
   } catch (e) { bkMsg('Vytvoření souboru se nezdařilo: ' + e.message); }
   finally { btns.forEach(b => b.disabled = false); }
 }
-async function shareBackup() {
-  const f = pendingFile;
-  if (!f) return;
-  if (navigator.canShare && navigator.canShare({ files: [f] })) {
-    try { await navigator.share({ files: [f], title: f.name }); }
-    catch (e) { if (e && e.name !== 'AbortError') bkMsg('Sdílení se nezdařilo: ' + e.message); }
-    return;
-  }
+/* soubor se na mobilu nabídne přes systémové sdílení; na počítači (kde Windows sdílení často selže s „Access denied“) se rovnou stáhne,
+   stejně jako když sdílení selže z jiného důvodu než zrušení uživatelem */
+const isMobileDevice = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
+function downloadFile(f) {
   const url = URL.createObjectURL(f);
   const a = el('a', { href: url, download: f.name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function deliverFile(f) {
+  if (isMobileDevice() && navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); return true; }
+    catch (e) { if (e && e.name === 'AbortError') return false; }
+  }
+  downloadFile(f);
+  return true;
+}
+async function shareBackup() {
+  if (!pendingFile) return;
+  try { await deliverFile(pendingFile); } catch (e) { bkMsg('Uložení se nezdařilo: ' + e.message); }
 }
 function dataUrlToBlob(s) {
   const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(s || '');
