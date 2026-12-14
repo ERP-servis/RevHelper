@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 58;
+const VERSION = 59;
 const BUILD_DATE = '14. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -175,7 +175,7 @@ function putJob(j) {
 function rootJob(n) { const a = ancestors(n); return (a.length ? a[0] : n).jobId || null; }
 function jobRoots(cm) { return (cm.get(null) || []).filter(n => n.jobId === activeJob); }
 function setActiveJob(id) {
-  activeJob = id || null;
+  activeJob = id || null; protSel = null;
   try { localStorage.setItem('activeJob', activeJob || ''); } catch (e) {}
   lastTreeHash = '#/';
   try { sessionStorage.setItem('lastTreeHash', '#/'); } catch (e) {}
@@ -459,6 +459,7 @@ function route(force) {
     lastTreeHash = key;
     try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
     const blocked = !!gate('elektro');
+    if (!blocked) act.append(el('button', { type: 'button', class: 'btn', onclick: openProtPick }, 'Protokol'));
     const ab = $('#addBuilding'); if (ab) ab.hidden = blocked;
     selId = blocked ? null : r.id;
     if (selId && nodes.has(selId) && rootJob(nodes.get(selId)) !== activeJob) selId = null;
@@ -912,9 +913,7 @@ function renderDetail() {
         kids.length > 1 ? el('div', { class: 'mv' }, mvBtn(k, i, -1, '▲', 'Posunout nahoru'), mvBtn(k, i, 1, '▼', 'Posunout dolů')) : null)))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.'));
     };
     fillKids();
-    const addBld = isBoard ? null : el('div', { class: 'btnrow' },
-      el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'board', 'tree') }, '+ Rozvaděč'),
-      el('button', { type: 'button', class: 'btn small', onclick: () => { const j = rootJob(n); if (j) setActiveJob(j); nav('#/protokol'); } }, 'Protokol'));
+    const addBld = isBoard ? null : el('button', { type: 'button', class: 'btn small', style: 'margin-bottom:8px', onclick: () => openAdd(n.id, 'board', 'tree') }, '+ Rozvaděč');
     let quick = null;
     const sec = el('section', null);
     if (isBoard) {
@@ -1631,6 +1630,46 @@ function protTable(title, devs, board, feedTxt, feed) {
   return el('section', { class: 'ptable' }, el('h3', null, title), board ? protBoardInfo(board, feedTxt, feed) : null,
     devs.length ? el('table', null, el('thead', null, head1, head2), el('tbody', null, rows)) : null);
 }
+/* výběr rozvaděčů do měřicího protokolu: zaškrtávací seznam, výchozí je vše */
+function protBoards() {
+  const cm = childMap(), out = [];
+  const walk = (node, depth) => {
+    for (const k of cm.get(node.id) || []) {
+      if (k.type === 'board') { out.push({ n: k, depth }); walk(k, depth + 1); }
+      else if (k.type === 'circuit') for (const s of cm.get(k.id) || []) if (s.type === 'board') { out.push({ n: s, depth: depth + 1 }); walk(s, depth + 2); }
+    }
+  };
+  for (const b of jobRoots(cm)) walk(b, 0);
+  return out;
+}
+function openProtPick() {
+  const list = protBoards().filter(x => (childMap().get(x.n.id) || []).some(c => c.type === 'circuit') || boardHasData(x.n.board));
+  const dlg = el('dialog', { 'aria-labelledby': 'ppTitle' });
+  const close = () => { dlg.close(); dlg.remove(); };
+  const boxes = list.map(x => { const c = el('input', { type: 'checkbox', 'aria-label': x.n.name }); c.checked = !protSel || protSel.has(x.n.id); return { c, id: x.n.id }; });
+  const msg = el('p', { class: 'msg', 'aria-live': 'polite' });
+  const setAll = v => boxes.forEach(b => { b.c.checked = v; });
+  dlg.append(el('form', { autocomplete: 'off', onsubmit: e => {
+      e.preventDefault();
+      const ids = boxes.filter(b => b.c.checked).map(b => b.id);
+      if (!ids.length) { msg.textContent = 'Vyber alespoň jeden rozvaděč.'; return; }
+      protSel = ids.length === boxes.length ? null : new Set(ids);
+      close(); nav('#/protokol');
+    } },
+    el('h2', { id: 'ppTitle' }, 'Měřicí protokol'),
+    list.length ? el('p', { class: 'hint' }, 'Zaškrtni rozvaděče, které se mají do protokolu zahrnout.') : el('p', { class: 'hint' }, 'Zatím není co vypsat. Přidej přístroje do rozvaděčů.'),
+    list.length ? el('div', { class: 'btnrow', style: 'margin-top:10px' },
+      el('button', { type: 'button', class: 'btn small', onclick: () => setAll(true) }, 'Vybrat vše'),
+      el('button', { type: 'button', class: 'btn small', onclick: () => setAll(false) }, 'Zrušit výběr')) : null,
+    el('fieldset', { class: 'chks' }, list.map((x, i) => el('label', { class: 'chk', style: 'padding-left:' + (x.depth * 18) + 'px' }, boxes[i].c, el('span', null, x.n.name)))),
+    msg,
+    el('div', { class: 'dlg-actions' },
+      el('button', { type: 'button', class: 'btn', onclick: close }, 'Zrušit'),
+      list.length ? el('button', { type: 'submit', class: 'btn primary' }, 'Vytvořit protokol') : null)));
+  dlg.addEventListener('cancel', () => { setTimeout(() => dlg.remove(), 0); });
+  document.body.append(dlg); dlg.showModal();
+}
+let protSel = null; /* množina id rozvaděčů zahrnutých do protokolu; null = všechny */
 function renderProtocol() {
   const v = $('#protView');
   v.textContent = '';
@@ -1642,7 +1681,7 @@ function renderProtocol() {
   const walk = (node, path, feeder) => {
     const kids = cm.get(node.id) || [], devs = kids.filter(k => k.type === 'circuit'), here = path.concat(node.name);
     const feedTxt = feeder ? feeder.name + (nodes.get(feeder.parentId) ? ' (' + nodes.get(feeder.parentId).name + ')' : '') : '';
-    if (node.type !== 'building' && (devs.length || boardHasData(node.board) || feeder)) { doc.append(protTable(here.join(' › '), devs, (boardHasData(node.board) || feeder) ? (node.board || newBoard()) : null, feedTxt, feedInfo(node))); tables++; }
+    if (node.type !== 'building' && (!protSel || protSel.has(node.id)) && (devs.length || boardHasData(node.board) || feeder)) { doc.append(protTable(here.join(' › '), devs, (boardHasData(node.board) || feeder) ? (node.board || newBoard()) : null, feedTxt, feedInfo(node))); tables++; }
     for (const k of kids) {
       if (k.type === 'board') walk(k, here, null);
       else if (k.type === 'circuit') for (const s of cm.get(k.id) || []) if (s.type === 'board') walk(s, here, k);
