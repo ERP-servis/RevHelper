@@ -349,3 +349,7 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .fold > summary { padding: 10px 14px; min-height: 44px; }
 .fold .foldbody { padding-bottom: 14px; }
 .fold .foldbody > :first-child { margin-top: 4px; }
+
+.btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.listshead { text-align: center; margin: 18px 2px 12px; }
+.listshead h3 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; }

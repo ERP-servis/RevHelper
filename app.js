@@ -74,8 +74,8 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 57;
-const BUILD_DATE = '13. 12. 2026';
+const VERSION = 58;
+const BUILD_DATE = '14. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;
@@ -912,7 +912,9 @@ function renderDetail() {
         kids.length > 1 ? el('div', { class: 'mv' }, mvBtn(k, i, -1, '▲', 'Posunout nahoru'), mvBtn(k, i, 1, '▼', 'Posunout dolů')) : null)))) : el('p', { class: 'muted' }, 'Zatím nic nepřidáno.'));
     };
     fillKids();
-    const addBld = isBoard ? null : el('button', { type: 'button', class: 'btn small', style: 'margin-bottom:8px', onclick: () => openAdd(n.id, 'board', 'tree') }, '+ Rozvaděč');
+    const addBld = isBoard ? null : el('div', { class: 'btnrow' },
+      el('button', { type: 'button', class: 'btn small', onclick: () => openAdd(n.id, 'board', 'tree') }, '+ Rozvaděč'),
+      el('button', { type: 'button', class: 'btn small', onclick: () => { const j = rootJob(n); if (j) setActiveJob(j); nav('#/protokol'); } }, 'Protokol'));
     let quick = null;
     const sec = el('section', null);
     if (isBoard) {
@@ -1163,7 +1165,6 @@ function renderJobs() {
             el('div', { class: 'jtags' }, j.elektro ? el('span', { class: 'tag' }, 'Elektroinstalace') : null, j.hromosvod ? el('span', { class: 'tag' }, 'Hromosvod') : null)),
           act ? el('span', { class: 'jcheck', title: 'Vybraná zakázka' }, icon('check')) : null),
         el('div', { class: 'jbtns' },
-          j.elektro ? el('button', { type: 'button', class: 'btn small', onclick: () => { setActiveJob(j.id); nav('#/protokol'); } }, 'Protokol') : null,
           el('button', { type: 'button', class: 'btn small', onclick: () => openJob(j.id) }, 'Upravit'))));
     }
     wrap.append(ul);
@@ -1373,7 +1374,7 @@ function renderSettings() {
       el('button', { type: 'button', class: 'btn', id: 'bkOpen', onclick: openBackup }, 'Záloha…')),
     el('div', { class: 'panel' }, el('h3', null, 'Ukázková zakázka'), el('p', { class: 'hint', style: 'margin:6px 0 10px' }, 'Vloží zakázku se všemi poli: hlavní rozvaděč, dva podružné rozvaděče a přístroje všech druhů, aby šel vidět protokol i schéma. Při dalším vložení se ukázka nahradí novou. Smažeš ji jako každou jinou zakázku.'),
       el('button', { type: 'button', class: 'btn', id: 'demoBtn', onclick: createDemo }, 'Vložit ukázkovou zakázku')),
-    el('p', { class: 'hint', style: 'margin:4px 2px 12px' }, 'Seznamy voleb. Změna seznamu nemění hodnoty, které už jsou zadané u přístrojů.'));
+    el('div', { class: 'listshead' }, el('h3', null, 'Seznam voleb'), el('p', { class: 'hint' }, 'Změna seznamu nemění hodnoty, které už jsou zadané u přístrojů.')));
   for (const key in LIST_DEFS) v.append(listPanel(key));
   v.append(el('p', { class: 'foot' }, 'Revizník · verze ' + VERSION + ' (' + BUILD_DATE + ')'));
 }
