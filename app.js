@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 60;
+const VERSION = 61;
 const BUILD_DATE = '18. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1745,12 +1745,25 @@ function renderRev() {
       el('p', null, 'Nejdřív vytvoř strom (budovy, rozvaděče, přístroje) na kartě Elektroinstalace.')));
     return;
   }
+  /* každý rozvaděč je samostatný blok; podružné rozvaděče (pod napájejícím přístrojem nebo v rozvaděči) se řadí hned za svůj nadřazený */
+  const emitBoard = (b, host) => {
+    const subs = [];
+    const dev = n => {
+      const kids = cm.get(n.id) || [];
+      kids.filter(k => k.type === 'board').forEach(k => subs.push(k));
+      const inner = kids.filter(k => k.type === 'circuit').map(dev);
+      const card = revDevice(n);
+      return inner.length ? el('div', null, card, el('div', { class: 'rv-kids' }, inner)) : card;
+    };
+    const items = [];
+    for (const k of cm.get(b.id) || []) { if (k.type === 'circuit') items.push(dev(k)); else if (k.type === 'board') subs.push(k); }
+    host.append(revBoard(b, items));
+    subs.forEach(s => emitBoard(s, host));
+  };
   const build = n => {
-    const kids = (cm.get(n.id) || []).map(build);
-    if (n.type === 'building') return el('section', { class: 'rv-bld' }, el('h3', { class: 'rv-bh' }, icon('building', 'tico building'), n.name), kids);
-    if (n.type === 'board') return revBoard(n, kids);
-    const card = revDevice(n);
-    return kids.length ? el('div', null, card, el('div', { class: 'rv-kids' }, kids)) : card;
+    const sec = el('section', { class: 'rv-bld' }, el('h3', { class: 'rv-bh' }, icon('building', 'tico building'), n.name));
+    (cm.get(n.id) || []).filter(k => k.type === 'board').forEach(k => emitBoard(k, sec));
+    return sec;
   };
   v.append(el('p', { class: 'hint', style: 'margin:0 0 12px' }, 'Parametry přístrojů a rozvaděčů se mění na kartě Elektroinstalace. Tady se zadávají jen naměřené hodnoty.'), ...roots.map(build));
 }

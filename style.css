@@ -371,5 +371,5 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .rv-head { display: flex; align-items: center; gap: 8px; }
 .rv-ok { color: var(--accent); font-weight: 700; font-size: 18px; min-width: 18px; text-align: center; }
 .rv-kids { margin-left: 10px; padding-left: 10px; border-left: 2px solid var(--line); }
-.rv-board .rv-board { margin-top: 10px; margin-bottom: 0; }
+
 @media (max-width: 799px) { .rv-dev .rsum, .rv-board > summary .rsum { white-space: normal; } }
