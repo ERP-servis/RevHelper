@@ -74,8 +74,8 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 59;
-const BUILD_DATE = '14. 12. 2026';
+const VERSION = 60;
+const BUILD_DATE = '18. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;
@@ -413,6 +413,7 @@ function parseHash() {
   if (h === '#/nastaveni') return { v: 'set' };
   if (h === '#/zakazky') return { v: 'jobs' };
   if (h === '#/protokol') return { v: 'prot' };
+  if (h === '#/revize') return { v: 'rev' };
   const sm = h.match(/^#\/schema(?:\/(.+))?$/);
   if (sm) { let id = null; try { id = sm[1] ? decodeURIComponent(sm[1]) : null; } catch (e) {} return { v: 'schema', id }; }
   const m = h.match(/^#\/n\/(.+)$/);
@@ -427,15 +428,16 @@ function route(force) {
   const r = parseHash();
   $('#jobsView').hidden = r.v !== 'jobs';
   $('#protView').hidden = r.v !== 'prot';
+  $('#revView').hidden = r.v !== 'rev';
   $('#schemaView').hidden = r.v !== 'schema';
   $('#shell').hidden = r.v !== 'tree';
   $('#drawView').hidden = r.v !== 'draw';
   $('#setView').hidden = r.v !== 'set';
-  const cur = { jobs: 'tabJobs', prot: 'tabJobs', schema: 'tabRev', tree: 'tabRev', draw: 'tabDraw', set: 'tabSet' }[r.v];
+  const cur = { jobs: 'tabJobs', prot: 'tabJobs', schema: 'tabRev', tree: 'tabRev', rev: 'tabMeas', draw: 'tabDraw', set: 'tabSet' }[r.v];
   document.querySelectorAll('.tabbar .tab').forEach(t => { if (t.id === cur) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
-  $('#topTitle').textContent = { jobs: 'Zakázky', prot: 'Měřicí protokol', schema: 'Schéma rozvaděče', tree: 'Elektroinstalace', draw: 'Hromosvod', set: 'Nastavení' }[r.v];
+  $('#topTitle').textContent = { jobs: 'Zakázky', prot: 'Měřicí protokol', schema: 'Schéma rozvaděče', tree: 'Elektroinstalace', rev: 'Revize elektroinstalace', draw: 'Hromosvod', set: 'Nastavení' }[r.v];
   const aj = jobOf();
-  $('#topSub').textContent = aj && (r.v === 'tree' || r.v === 'draw' || r.v === 'prot' || r.v === 'schema') ? aj.customer + (aj.number ? ' · ' + aj.number : '') : '';
+  $('#topSub').textContent = aj && (r.v === 'tree' || r.v === 'rev' || r.v === 'draw' || r.v === 'prot' || r.v === 'schema') ? aj.customer + (aj.number ? ' · ' + aj.number : '') : '';
   const act = $('#topActions'); act.textContent = '';
   if (r.v !== 'draw') { Draw.hide(); if (svodyTimer) saveSvodyNow(); }
   if (r.v === 'jobs') {
@@ -455,6 +457,10 @@ function route(force) {
       el('button', { type: 'button', class: 'btn', onclick: () => nav('#/zakazky') }, 'Zpět'),
       el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('portrait', 'protokol.pdf') }, 'Tisk / PDF'));
     renderProtocol();
+  } else if (r.v === 'rev') {
+    revokeThumbs();
+    act.append(revStatus);
+    renderRev();
   } else if (r.v === 'tree') {
     lastTreeHash = key;
     try { sessionStorage.setItem('lastTreeHash', key); } catch (e) {}
@@ -483,6 +489,7 @@ function refreshView() {
   else if (v === 'draw') showHromosvod();
   else if (v === 'jobs') renderJobs();
   else if (v === 'prot') renderProtocol();
+  else if (v === 'rev') renderRev();
   else if (v === 'schema') renderSchema(parseHash().id);
 }
 
@@ -788,7 +795,7 @@ function renderDetail() {
     // druh přístroje určuje, která pole a měřené hodnoty se ukážou; hodnoty skrytých polí zůstávají uložené
     const inp = (key, label, extra) => {
       const i = el('input', Object.assign({ type: 'text', 'aria-label': label, value: d[key] || '', autocomplete: 'off' }, extra || {}));
-      i.addEventListener('input', () => { d[key] = i.value; touch(n.id); refreshLimits(); });
+      i.addEventListener('input', () => { d[key] = i.value; touch(n.id); });
       return i;
     };
     const sel = (key, label, opts) => {
@@ -797,11 +804,10 @@ function renderDetail() {
       if (d[key] && !all.includes(d[key])) all.push(d[key]);
       all.forEach(v => s.append(el('option', { value: v }, v || '—')));
       s.value = d[key] || '';
-      s.addEventListener('change', () => { d[key] = s.value; touch(n.id); refreshLimits(); });
+      s.addEventListener('change', () => { d[key] = s.value; touch(n.id); });
       return s;
     };
     const num = (key, label, aria) => field(label, inp(key, aria || label.replace(/ \[.*\]$/, ''), { inputmode: 'decimal' }));
-    function refreshLimits() { devBox.querySelectorAll('[data-lim]').forEach(e => { e.textContent = limitHint(e.dataset.lim, d); }); }
     const FIELDS = {
       mfr: () => field('Výrobce', combo(inp('manufacturer', 'Výrobce'), 'manufacturers'), 'full'),
       char: () => field('Charakteristika', sel('characteristic', 'Charakteristika', getLists().characteristics)),
@@ -820,17 +826,6 @@ function renderDetail() {
       spdCond: () => num('spdCond', 'Průřez přívodu [mm²]', 'Průřez přívodu SPD'),
       fuseType: () => field('Typ pojistky', combo(inp('fuseType', 'Typ pojistky', { placeholder: 'např. gG' }), 'fuseTypes')),
       fuseSize: () => field('Velikost', combo(inp('fuseSize', 'Velikost pojistky', { placeholder: 'např. D02, NH00' }), 'fuseSizes')),
-      utest: () => field('Zkušební napětí [V]', sel('utest', 'Zkušební napětí', getLists().utest)),
-      riso: () => num('riso', 'Riso [MΩ]', 'Riso'),
-      rpe: () => num('rpe', 'Rpe [Ω]', 'Rpe'),
-      zs: () => num('zs', 'Zs [Ω]', 'Zs'),
-      iDelta: () => num('iDelta', 'IΔ [mA]', 'Vybavovací proud IΔ'),
-      tTrip: () => num('tTrip', 't při 1× IΔn [ms]', 'Vybavovací čas t'),
-      t5: () => num('t5', 't při 5× IΔn [ms]', 'Vybavovací čas t při 5× IΔn'),
-      noTrip: () => field('Při 0,5× IΔn', sel('noTrip', 'Zkouška 0,5× IΔn', ['OK', 'Vybavil'])),
-      ub: () => num('ub', 'Ub [V]', 'Dotykové napětí Ub'),
-      testBtn: () => field('Tlačítko TEST', sel('testBtn', 'Tlačítko TEST', ['OK', 'Vadné'])),
-      indic: () => field('Indikace SPD', sel('indic', 'Indikace SPD', ['OK', 'Vadná'])),
       main: () => {
         const c = el('input', { type: 'checkbox', 'aria-label': 'Hlavní přístroj rozvaděče' });
         c.checked = isMainDev(n);
@@ -850,11 +845,6 @@ function renderDetail() {
         return field('Chráněno chráničem', s, 'full');
       },
     };
-    // u měřených hodnot se pod polem ukazuje mezní (nejvyšší / nejnižší přípustná) hodnota, počítaná z parametrů přístroje
-    ['riso', 'zs', 'iDelta', 'tTrip', 't5', 'ub'].forEach(k => {
-      const f = FIELDS[k];
-      FIELDS[k] = () => { const x = f(); x.append(el('div', { class: 'lim', 'data-lim': k })); return x; };
-    });
     const kindSel = el('select', { 'aria-label': 'Druh přístroje' }, DEVICE_KINDS.map(([k, l]) => el('option', { value: k }, l)));
     kindSel.value = d.kind;
     const devBox = el('div', { class: 'devbox' });
@@ -865,9 +855,7 @@ function renderDetail() {
       devBox.append(
         fold('dev', 'Přístroj', [el('div', { style: 'margin-top:10px' }, field('Druh přístroje', kindSel)),
           el('div', { class: 'grid2' }, L.prot.map(k => FIELDS[k]())),
-          kindSel.value === 'rcd' ? el('p', { class: 'hint', style: 'margin-top:10px' }, (() => { if (isMainDev(n)) return 'Hlavní chránič: chrání všechny přístroje v tomto rozvaděči.'; const p = protectedBy(n); return p.length ? 'Chrání: ' + p.map(x => x.name).join(', ') : 'Zatím nechrání žádný přístroj. Vazbu nastavíš u jističe v poli „Chráněno chráničem“.'; })()) : null]),
-        fold('meas', 'Naměřené hodnoty', el('div', { class: 'grid2' }, L.meas.map(k => FIELDS[k]()))));
-      refreshLimits();
+          kindSel.value === 'rcd' ? el('p', { class: 'hint', style: 'margin-top:10px' }, (() => { if (isMainDev(n)) return 'Hlavní chránič: chrání všechny přístroje v tomto rozvaděči.'; const p = protectedBy(n); return p.length ? 'Chrání: ' + p.map(x => x.name).join(', ') : 'Zatím nechrání žádný přístroj. Vazbu nastavíš u jističe v poli „Chráněno chráničem“.'; })()) : null]));
     };
     kindSel.addEventListener('change', () => { d.kind = kindSel.value; touch(n.id); fillDev(); });
     fillDev();
@@ -938,7 +926,7 @@ function renderDetail() {
       quick = el('form', { class: 'quickadd', onsubmit: addDevice }, kindPick, inp, el('button', { type: 'submit', class: 'btn' }, '+ Přístroj'));
     }
     if (isBoard) {
-      // údaje o rozvaděči a jeho naměřené hodnoty (napětí podle počtu fází, impedance jen u rozvaděče, který není 2. třídy)
+      // údaje o rozvaděči (naměřené hodnoty se zadávají na kartě Revize elektroinstalace)
       const b = n.board || (n.board = newBoard());
       const bin = (key, label, extra) => {
         const i = el('input', Object.assign({ type: 'text', 'aria-label': label, value: b[key] || '', autocomplete: 'off' }, extra || {}));
@@ -955,18 +943,6 @@ function renderDetail() {
         return s;
       };
       const feedFx = feedInfo(n), lockIn = (v, label) => el('input', { type: 'text', value: v, disabled: true, 'aria-label': label });
-      const measBox = el('div');
-      const fillMeas = () => {
-        measBox.textContent = '';
-        const three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
-        const volt = (k, lab) => field('Napětí ' + lab + ' [V]', bin(k, 'Napětí ' + lab, { inputmode: 'decimal' }));
-        const cells = [volt('u1', 'L1')];
-        if (three) cells.push(volt('u2', 'L2'), volt('u3', 'L3'));
-        if (!cls2) cells.push(field('Impedance Z [Ω]', bin('z', 'Impedance v rozvaděči', { inputmode: 'decimal' })));
-        measBox.append(
-          el('p', { class: 'hint', style: 'margin:6px 0 10px' }, 'Napětí fáze proti N: ' + BOARD_VOLT_HINT + (three ? '' : ' (jednofázový rozvaděč: jen L1)') + (cls2 ? '. U rozvaděče 2. třídy se impedance neměří.' : '.')),
-          el('div', { class: 'grid2' }, cells));
-      };
       box.append(
         fold('board', 'Rozvaděč', el('div', { class: 'grid2', style: 'margin-top:10px' },
           field('Výrobce', combo(bin('manufacturer', 'Výrobce rozvaděče'), 'boardMakers'), 'full'),
@@ -976,15 +952,13 @@ function renderDetail() {
           field('Jmenovité napětí [V]', bsel('un', 'Jmenovité napětí', getLists().boardUn)),
           field('Jmenovitý proud [A]', combo(bin('inom', 'Jmenovitý proud rozvaděče', { inputmode: 'decimal' }), 'boardIn')),
           field('Jmenovitá frekvence [Hz]', bsel('fn', 'Jmenovitá frekvence', getLists().boardFn)),
-          field('Počet fází', bsel('phases', 'Počet fází', BOARD_PHASES, fillMeas)),
+          field('Počet fází', bsel('phases', 'Počet fází', BOARD_PHASES)),
           field('Krytí (IP)', bsel('ip', 'Krytí IP', getLists().boardIp)),
-          field('PEN / 2. třída', bsel('prot', 'PEN nebo 2. třída', BOARD_PROT, fillMeas)),
+          field('PEN / 2. třída', bsel('prot', 'PEN nebo 2. třída', BOARD_PROT)),
           field('Soustava', bsel('sys', 'Soustava sítě', getLists().boardSys)),
           feedFx.linked ? field('Přívod (kabel, vodič) – z přístroje', lockIn(feedFx.cable, 'Přívod rozvaděče (z přístroje)'), 'full') : field('Přívod (kabel, vodič)', combo(bin('feed', 'Přívod rozvaděče', { placeholder: 'např. CYKY-J 5×16' }), 'cables'), 'full'),
           feedFx.linked ? field('Jištění přívodu – z přístroje', lockIn(feedFx.prot, 'Jištění přívodu (z přístroje)'), 'full') : field('Jištění přívodu', bin('feedProt', 'Jištění přívodu', { placeholder: 'např. B 63 A, gG 63 A' }), 'full'),
-          (() => { const c = el('input', { type: 'checkbox', 'aria-label': 'Výrobní štítek chybí' }); c.checked = !!b.noPlate; c.addEventListener('change', () => { b.noPlate = c.checked; touch(n.id); }); return el('label', { class: 'chk full' }, c, el('span', null, 'Výrobní štítek chybí')); })())),
-        fold('boardmeas', 'Naměřené hodnoty rozvaděče', measBox));
-      fillMeas();
+          (() => { const c = el('input', { type: 'checkbox', 'aria-label': 'Výrobní štítek chybí' }); c.checked = !!b.noPlate; c.addEventListener('change', () => { b.noPlate = c.checked; touch(n.id); }); return el('label', { class: 'chk full' }, c, el('span', null, 'Výrobní štítek chybí')); })())));
     }
     sec.append(fold('content', 'Obsah', [addBld, quick, content]));
     box.append(sec);
@@ -1692,6 +1666,95 @@ function renderProtocol() {
   v.append(doc); fitSheets();
 }
 
+/* ---------- Revize elektroinstalace: strom jen pro čtení, zadávají se pouze naměřené hodnoty ---------- */
+const MEAS_FIELDS = {
+  utest:  ['Zkušební napětí [V]', 'Zkušební napětí', 'sel'],
+  riso:   ['Riso [MΩ]', 'Riso'],
+  rpe:    ['Rpe [Ω]', 'Rpe'],
+  zs:     ['Zs [Ω]', 'Zs'],
+  iDelta: ['IΔ [mA]', 'Vybavovací proud IΔ'],
+  tTrip:  ['t při 1× IΔn [ms]', 'Vybavovací čas t'],
+  t5:     ['t při 5× IΔn [ms]', 'Vybavovací čas t při 5× IΔn'],
+  noTrip: ['Při 0,5× IΔn', 'Zkouška 0,5× IΔn', 'sel', ['OK', 'Vybavil']],
+  ub:     ['Ub [V]', 'Dotykové napětí Ub'],
+  testBtn: ['Tlačítko TEST', 'Tlačítko TEST', 'sel', ['OK', 'Vadné']],
+  indic:  ['Indikace SPD', 'Indikace SPD', 'sel', ['OK', 'Vadná']],
+  u1:     ['Napětí L1 [V]', 'Napětí L1'],
+  u2:     ['Napětí L2 [V]', 'Napětí L2'],
+  u3:     ['Napětí L3 [V]', 'Napětí L3'],
+  z:      ['Impedance Z [Ω]', 'Impedance v rozvaděči']
+};
+const LIMIT_KEYS = ['riso', 'zs', 'iDelta', 'tTrip', 't5', 'ub'];
+const revStatus = el('span', { class: 'pstatus', 'aria-live': 'polite' });
+/* pole jedné naměřené hodnoty; obj = přístroj (node.device) nebo rozvaděč (node.board), changed() se volá po každé změně */
+function measField(obj, nid, key, changed) {
+  const [label, aria, type, opts] = MEAS_FIELDS[key];
+  const onChange = ctl => { obj[key] = ctl.value; savedEl = revStatus; savedFor = nid; touch(nid); changed(); };
+  let ctl;
+  if (type === 'sel') {
+    const all = ['', ...(key === 'utest' ? getLists().utest : opts)];
+    if (obj[key] && !all.includes(obj[key])) all.push(obj[key]);
+    ctl = el('select', { 'aria-label': aria });
+    all.forEach(v => ctl.append(el('option', { value: v }, v || '—')));
+    ctl.value = obj[key] || '';
+    ctl.addEventListener('change', () => onChange(ctl));
+  } else {
+    ctl = el('input', { type: 'text', inputmode: 'decimal', 'aria-label': aria, value: obj[key] || '', autocomplete: 'off' });
+    ctl.addEventListener('input', () => onChange(ctl));
+  }
+  const f = field(label, ctl);
+  if (LIMIT_KEYS.includes(key)) f.append(el('div', { class: 'lim', 'data-lim': key }));
+  return f;
+}
+function revDevice(n) {
+  const d = n.device, L = DEVICE_LAYOUT[d.kind] || DEVICE_LAYOUT.mcb;
+  const badge = el('span', { class: 'rv-ok', 'aria-hidden': 'true' });
+  const card = el('div', { class: 'rv-dev' });
+  const upd = () => {
+    card.querySelectorAll('[data-lim]').forEach(e => { e.textContent = limitHint(e.dataset.lim, d); });
+    if (L.meas.length) { const ok = L.meas.every(k => String(d[k] || '').trim()); badge.textContent = ok ? '✓' : ''; card.classList.toggle('done', ok); }
+  };
+  const sm = summary(n);
+  card.append(el('div', { class: 'rv-head' }, icon('circuit', 'tico circuit'),
+    el('div', { class: 'rv-ttl' }, el('div', { class: 'rname' }, n.name), sm ? el('div', { class: 'rsum' }, sm) : null), badge));
+  if (L.meas.length) card.append(el('div', { class: 'grid2' }, L.meas.map(k => measField(d, n.id, k, upd))));
+  upd();
+  return card;
+}
+function revBoard(n, kids) {
+  const b = n.board || (n.board = newBoard());
+  const three = b.phases === '3fáz', cls2 = b.prot === '2. třída';
+  const keys = ['u1'].concat(three ? ['u2', 'u3'] : [], cls2 ? [] : ['z']);
+  const sm = summary(n);
+  return el('details', { class: 'rv-board', open: true },
+    el('summary', null, icon('board', 'tico board'), el('div', { class: 'rv-ttl' }, el('div', { class: 'rname' }, n.name), sm ? el('div', { class: 'rsum' }, sm) : null)),
+    el('div', { class: 'rv-body' },
+      el('div', { class: 'rv-sub' }, 'Naměřené hodnoty rozvaděče'),
+      el('p', { class: 'hint', style: 'margin:4px 0 0' }, 'Napětí fáze proti N: ' + BOARD_VOLT_HINT + (three ? '' : ' (jednofázový rozvaděč: jen L1)') + (cls2 ? '. U rozvaděče 2. třídy se impedance neměří.' : '.')),
+      el('div', { class: 'grid2' }, keys.map(k => measField(b, n.id, k, () => {}))),
+      kids));
+}
+function renderRev() {
+  const v = $('#revView');
+  v.textContent = '';
+  const g = gate('elektro');
+  if (g) { v.append(g); return; }
+  const cm = treeMap(), roots = jobRoots(cm);
+  if (!roots.length) {
+    v.append(el('div', { class: 'empty' }, icon('building', 'big'), el('p', { class: 'e1' }, 'Zatím není co měřit.'),
+      el('p', null, 'Nejdřív vytvoř strom (budovy, rozvaděče, přístroje) na kartě Elektroinstalace.')));
+    return;
+  }
+  const build = n => {
+    const kids = (cm.get(n.id) || []).map(build);
+    if (n.type === 'building') return el('section', { class: 'rv-bld' }, el('h3', { class: 'rv-bh' }, icon('building', 'tico building'), n.name), kids);
+    if (n.type === 'board') return revBoard(n, kids);
+    const card = revDevice(n);
+    return kids.length ? el('div', null, card, el('div', { class: 'rv-kids' }, kids)) : card;
+  };
+  v.append(el('p', { class: 'hint', style: 'margin:0 0 12px' }, 'Parametry přístrojů a rozvaděčů se mění na kartě Elektroinstalace. Tady se zadávají jen naměřené hodnoty.'), ...roots.map(build));
+}
+
 /* ---------- jednopólové schéma (tisk / PDF) ---------- */
 function renderSchema(id) {
   const v = $('#schemaView');
@@ -1760,13 +1823,14 @@ async function createDemo() {
 /* ---------- inicializace ---------- */
 function buildShell() {
   const tab = (id, ic, label) => el('button', { type: 'button', class: 'tab', id, 'aria-label': label, title: label,
-    onclick: () => nav(id === 'tabJobs' ? '#/zakazky' : id === 'tabRev' ? lastTreeHash : id === 'tabDraw' ? '#/hromosvod' : '#/nastaveni') }, icon(ic));
+    onclick: () => nav(id === 'tabJobs' ? '#/zakazky' : id === 'tabRev' ? lastTreeHash : id === 'tabMeas' ? '#/revize' : id === 'tabDraw' ? '#/hromosvod' : '#/nastaveni') }, icon(ic));
   $('#app').append(
     el('header', { class: 'topbar' }, el('div', { class: 'ttl' }, el('h1', { id: 'topTitle' }, 'Zakázky'), el('div', { id: 'topSub', class: 'tsub' })), el('div', { id: 'topActions' })),
     el('main', { class: 'views' },
       el('section', { id: 'jobsView', hidden: true, 'aria-label': 'Zakázky' }),
       el('section', { id: 'protView', hidden: true, 'aria-label': 'Měřicí protokol' }),
       el('section', { id: 'schemaView', hidden: true, 'aria-label': 'Schéma rozvaděče' }),
+      el('section', { id: 'revView', hidden: true, 'aria-label': 'Revize elektroinstalace' }),
       el('section', { id: 'shell', 'data-show': 'tree', hidden: true },
         el('aside', { id: 'treePane', 'aria-label': 'Strom objektů' }, el('div', { class: 'treebar' }, el('button', { type: 'button', class: 'btn primary', id: 'addBuilding', onclick: () => openAdd(null, 'building', 'tree') }, '+ Budova')), el('div', { id: 'treeScroll' })),
         el('section', { id: 'detailPane', 'aria-label': 'Detail položky' })),
@@ -1784,7 +1848,7 @@ function buildShell() {
         el('div', { id: 'svodyPane', hidden: true })),
       el('section', { id: 'setView', hidden: true, 'aria-label': 'Nastavení' })),
     el('nav', { class: 'tabbar', 'aria-label': 'Hlavní navigace' },
-      tab('tabJobs', 'clipboard', 'Zakázky'), tab('tabRev', 'outlet', 'Elektroinstalace'), tab('tabDraw', 'flash', 'Hromosvod'), tab('tabSet', 'gear', 'Nastavení')));
+      tab('tabJobs', 'clipboard', 'Zakázky'), tab('tabRev', 'outlet', 'Elektroinstalace'), tab('tabMeas', 'check', 'Revize elektroinstalace'), tab('tabDraw', 'flash', 'Hromosvod'), tab('tabSet', 'gear', 'Nastavení')));
 }
 function wireDialogs() {
   $('#addForm').addEventListener('submit', submitAdd);
