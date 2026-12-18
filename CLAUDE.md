@@ -1,4 +1,4 @@
-# Revizník (PWA)
+﻿# Revizník (PWA)
 
 PWA pro revizní techniky elektroinstalací. Čisté HTML + CSS + vanilla JS, bez frameworků, bez build kroku, bez externích zdrojů, celé rozhraní česky. Plné zadání: `docs/ZADANI.md` (je závazné, včetně kapitoly 15 „Známé nástrahy“).
 
@@ -11,10 +11,10 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v3 (stores nodes, photos+index nodeId, drawings, jobs). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v61. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v62. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
-## Změny proti původnímu zadání (verze 6 až 61)
+## Změny proti původnímu zadání (verze 6 až 62)
 - Karta „Kreslení“ je přejmenovaná na **Hromosvod** (titulek, `aria-label` záložky, hash `#/hromosvod`; starý `#/kresleni` funguje jako alias). Obsahuje přepínač **Náčrt / Svody (n)**.
 - Náčrt (půdorys budovy, vedení hromosvodu na střeše, pozice svodů) má nástroje **Pero** (volný pohyb), **Úsečka** (tažení od bodu k bodu, přichytává se ke koncům existujících čar a k úhlům po 45°), Guma, Posun. Úsečka je tah se dvěma body, takže guma, zpět/znovu i záloha fungují beze změny. Volba barvy/tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečku).
 - **Seznam svodů**: pořadové číslo + zemní odpor [Ω] (volný text), v `drawings` pod id `svody` ({items:[{id,no,r}], updatedAt}), bez změny verze DB. Záloha má klíč `svody`; při načtení vyhrává novější `updatedAt` (stejně jako náčrt).
@@ -35,6 +35,7 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - **Vzhled schématu (v43, podle vzoru DINPanel):** přívod se šipkou nahoře, hlavní chránič svisle na přívodu, hlavní sběrnice; chránič s členy visí pod hlavní sběrnicí (uprostřed nad svými jističi, bez sloupce v tabulce) s vlastní sběrnicí; jističe jsou dole těsně nad spotřebiči (zásuvka, svítidlo, čtverec, podružný rozvaděč – poznává se z textu „Spotřebič“), tabulka Obvod / Spotřebič / Kabel / Jištění.
 - **Značky schématu (v42):** podle IEC 60617 (jistič = rozpínací kontakt s křížkem a spouští, chránič = kontakt + toroid IΔ, pojistka = obdélník s čarou, SPD = varistor a zem); konec vedení je otevřený kroužek (svorka), ne zemnění. Tabulka údajů a razítko mají šířku jen 186 mm, ne celý list.
 - **Schéma jen pro jeden rozvaděč (v41):** `Schema.build(board, job)` kreslí jen vybraný rozvaděč (tlačítko v jeho detailu, `#/schema/<id>`; podružné mají vlastní schéma, tlačítko „Schéma“ u zakázky zrušeno), více listů jen když se přístroje nevejdou. Kompaktní tabulka údajů (3 dvojice v řádku, bez naměřených hodnot), menší tabulka přístrojů a razítko. Výrobní štítek se ve schématu ani v protokolu neuvádí, pokud nechybí.
+- **Sbalitelné přístroje v Revizi (v62):** přístroj s měřením je `<details class="rv-dev rv-fold">`, hlavička (název, souhrn, ✓) je `summary`; sbalení se drží jen za běhu v `revClosed` (Set id), po načtení stránky jsou všechny rozbalené. Podřízené přístroje (`.rv-kids`) leží mimo `details`, takže se sbalením rodiče nezmizí. Vypínač (bez měření) se nesbaluje.
 - **Revize elektroinstalace (v60):** nová karta (záložka s ikonou fajfky mezi Elektroinstalací a Hromosvodem, hash `#/revize`, `renderRev()`): kompletní strom aktivní zakázky (budovy, rozvaděče, přístroje; zanoření jako ve stromu přes `treeMap()`), parametry jen pro čtení (název + `summary()`), zadávají se **pouze naměřené hodnoty** (`measField()` s polem `MEAS_FIELDS`, mezní hodnoty z `limitHint()`, ✓ u přístroje s vyplněnými měřeními, rozvaděč má U L1–L3 a Z, každý rozvaděč je samostatný blok (podružné hned za nadřazeným, v61), rozvaděče jdou sbalit, stav „Uloženo ✓“ v horní liště). Z karty Elektroinstalace jsou sekce „Naměřené hodnoty“ (přístroj i rozvaděč) odstraněné; uložená data se nemění. Tlačítko Protokol zůstává jen v liště Elektroinstalace.
 - **Protokol (v58–59):** tlačítko „Protokol“ je v horní liště karty Elektroinstalace (`openProtPick()`): dialog se zaškrtávacím seznamem rozvaděčů zakázky (výchozí vše, „Vybrat vše“ / „Zrušit výběr“), výběr se drží v `protSel` (null = všechny) a řídí `renderProtocol()`. Ze seznamu Zakázek ani z detailu budovy tlačítko není. V Nastavení je nad seznamy vycentrovaný nadpis „Seznam voleb“ s textem.
 - **Načtení zálohy (v57):** `#bkImport` nemá atribut `accept`, aby iOS ve výběru souborů nabídl i soubory z OneDrivu (s filtrem `.json` je šedě / skryl); obsah se kontroluje až po načtení v `importFile()`.

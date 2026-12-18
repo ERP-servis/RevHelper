@@ -369,6 +369,11 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .rv-dev { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px 12px; margin-top: 10px; background: var(--card); }
 .rv-dev.done { border-left: 3px solid var(--accent); }
 .rv-head { display: flex; align-items: center; gap: 8px; }
+.rv-fold > summary { cursor: pointer; list-style: none; min-height: 32px; }
+.rv-fold > summary::-webkit-details-marker { display: none; }
+.rv-fold > summary::after { content: "▾"; color: var(--muted); }
+.rv-fold:not([open]) > summary::after { content: "▸"; }
+.rv-fold[open] > .grid2 { margin-top: 8px; }
 .rv-ok { color: var(--accent); font-weight: 700; font-size: 18px; min-width: 18px; text-align: center; }
 .rv-kids { margin-left: 10px; padding-left: 10px; border-left: 2px solid var(--line); }
 

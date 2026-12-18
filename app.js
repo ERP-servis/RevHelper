@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 /* Revizník – logika aplikace: databáze, strom, detail, nastavení, záloha, navigace. */
 
 /* ---------- ikony ---------- */
@@ -74,7 +74,7 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 61;
+const VERSION = 62;
 const BUILD_DATE = '18. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -1706,18 +1706,24 @@ function measField(obj, nid, key, changed) {
   if (LIMIT_KEYS.includes(key)) f.append(el('div', { class: 'lim', 'data-lim': key }));
   return f;
 }
+const revClosed = new Set(); /* sbalené přístroje v Revizi (jen za běhu) */
 function revDevice(n) {
   const d = n.device, L = DEVICE_LAYOUT[d.kind] || DEVICE_LAYOUT.mcb;
   const badge = el('span', { class: 'rv-ok', 'aria-hidden': 'true' });
-  const card = el('div', { class: 'rv-dev' });
+  const fold = L.meas.length > 0;
+  const card = el(fold ? 'details' : 'div', { class: 'rv-dev' + (fold ? ' rv-fold' : '') });
   const upd = () => {
     card.querySelectorAll('[data-lim]').forEach(e => { e.textContent = limitHint(e.dataset.lim, d); });
     if (L.meas.length) { const ok = L.meas.every(k => String(d[k] || '').trim()); badge.textContent = ok ? '✓' : ''; card.classList.toggle('done', ok); }
   };
   const sm = summary(n);
-  card.append(el('div', { class: 'rv-head' }, icon('circuit', 'tico circuit'),
+  card.append(el(fold ? 'summary' : 'div', { class: 'rv-head' }, icon('circuit', 'tico circuit'),
     el('div', { class: 'rv-ttl' }, el('div', { class: 'rname' }, n.name), sm ? el('div', { class: 'rsum' }, sm) : null), badge));
-  if (L.meas.length) card.append(el('div', { class: 'grid2' }, L.meas.map(k => measField(d, n.id, k, upd))));
+  if (fold) {
+    card.open = !revClosed.has(n.id);
+    card.addEventListener('toggle', () => { if (card.open) revClosed.delete(n.id); else revClosed.add(n.id); });
+    card.append(el('div', { class: 'grid2' }, L.meas.map(k => measField(d, n.id, k, upd))));
+  }
   upd();
   return card;
 }
