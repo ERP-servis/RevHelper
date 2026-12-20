@@ -96,8 +96,9 @@ const Schema = (() => {
   /* spotřebič na konci obvodu: zásuvka (miska), svítidlo (kruh s křížem), podružný rozvaděč (rámeček), jinak čtverec */
   function consumer(g, cx, y, loadTxt, subId) {
     if (subId) { g.append(rect(cx - 9, y, 18, 7, { fill: '#fff', 'stroke-width': 0.5 }), txt(cx, y + 4.8, subId, { size: 2.6, bold: true, max: 16 })); return; }
-    if (/zásuvk/i.test(loadTxt)) g.append(s('path', { d: `M${cx - 3} ${y + 3} A3 3 0 0 1 ${cx + 3} ${y + 3}`, fill: 'none', 'stroke-width': 0.4 }));
-    else if (/sv[eě]tl|osv[eě]tl|žárovk|lamp/i.test(loadTxt)) g.append(s('circle', { cx, cy: y + 3, r: 3, fill: '#fff', 'stroke-width': 0.4 }), line(cx - 2.1, y + 0.9, cx + 2.1, y + 5.1), line(cx - 2.1, y + 5.1, cx + 2.1, y + 0.9));
+    const lt = String(loadTxt || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();    // bez diakritiky a velikosti písmen
+    if (/zasuv|zasou|\bzas\b|zas\.|socket|outlet/.test(lt)) g.append(s('path', { d: `M${cx - 3} ${y + 3} A3 3 0 0 1 ${cx + 3} ${y + 3}`, fill: 'none', 'stroke-width': 0.4 }));
+    else if (/svetl|svitid|zarovk|zarivk|lamp|\bled\b|light/.test(lt)) g.append(s('circle', { cx, cy: y + 3, r: 3, fill: '#fff', 'stroke-width': 0.4 }), line(cx - 2.1, y + 0.9, cx + 2.1, y + 5.1), line(cx - 2.1, y + 5.1, cx + 2.1, y + 0.9));
     else g.append(rect(cx - 3, y, 6, 6, { fill: '#fff', 'stroke-width': 0.4 }));
   }
 
@@ -184,10 +185,11 @@ const Schema = (() => {
     cols.forEach((c, i) => {
       const dn = c.dn, d = dn.device || newDevice(), cx = cxOf(i), nm = splitName(dn.name), ki = kindInfo(d), sub = fedBoardOf(dn);
       const yTop = c.role === 'member' ? Y2 : YB;
-      const loadTxt = sub ? 'podružný rozvaděč ' + splitName(sub.name).id : (nm.load || first(dn.description));
+      /* druh spotřebiče se hádá z názvu, popisu i druhé části názvu („F1 – Zásuvky“, ale i „F1 Zásuvky“) */
+      const loadTxt = sub ? 'podružný rozvaděč ' + splitName(sub.name).id : [nm.load, dn.name, dn.description].join(' ');
       g.append(circleDot(cx, yTop));
       const through = symbol(g, cx, d, YL, yTop, CT);
-      g.append(T(cx + 2, YL + 1.6, nm.id, { size: 2.4, bold: true, anchor: 'start', max: CW / 2 - 2.5 }));
+      if (nm.id.length * 2.4 * 0.6 <= CW / 2 - 2.5) g.append(T(cx + 2, YL + 1.6, nm.id, { size: 2.4, bold: true, anchor: 'start' }));   // dlouhé označení se vedle značky nepíše
       g.append(T(cx + 2, YL + 4, first(ki.spec), { size: 1.7, anchor: 'start', max: CW / 2 - 2.5 }));
       if (through) consumer(g, cx, CT, loadTxt, sub ? splitName(sub.name).id : '');
       const cell = (lines, y0, h) => lines.forEach((ln, k) => g.append(T(cx, y0 + (h - (lines.length - 1) * 2.4) / 2 + 0.7 + k * 2.4, ln, { size: 1.9, max: CW - 1.6 })));
