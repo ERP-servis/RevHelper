@@ -199,12 +199,13 @@ const Schema = (() => {
     });
 
     /* razítko */
-    const BY = 166, BH = 18, XS = 6, XE = 192, X1 = 66, X2 = 130, X3 = 162;
+    const SX = 78;                                                              // razítko vpravo dole (pravý okraj 270 mm)
+    const BY = 166, BH = 18, XS = 6 + SX, XE = 192 + SX, X1 = 66 + SX, X2 = 130 + SX, X3 = 162 + SX;
     g.append(rect(XS, BY, XE - XS, BH, { 'stroke-width': 0.6 }), line(X1, BY, X1, BY + BH, 0.5), line(X2, BY, X2, BY + BH, 0.5), line(X3, BY, X3, BY + BH - 9, 0.4), line(X1, BY + 9, XE, BY + 9, 0.3));
     const cellLabel = (x, y, l, v, o) => g.append(T(x + 1.5, y + 2.7, l, { size: 1.6, anchor: 'start', fill: '#555' }), T(x + 1.5, y + 6.9, v, Object.assign({ size: 2.4, anchor: 'start', max: 58 }, o || {})));
-    g.append(T(8, BY + 4.5, 'JEDNOPÓLOVÉ SCHÉMA ZAPOJENÍ', { size: 2.1, anchor: 'start', bold: true }));
-    g.append(T(8, BY + 11.4, bn.name, { size: 3.6, anchor: 'start', bold: true, max: 56 }));
-    g.append(T(8, BY + 16, join([info.building, 'Revizník ' + (typeof VERSION !== 'undefined' ? 'v' + VERSION : '')], ' · '), { size: 1.7, anchor: 'start', fill: '#555', max: 56 }));
+    g.append(T(XS + 2, BY + 4.5, 'JEDNOPÓLOVÉ SCHÉMA ZAPOJENÍ', { size: 2.1, anchor: 'start', bold: true }));
+    g.append(T(XS + 2, BY + 11.4, bn.name, { size: 3.6, anchor: 'start', bold: true, max: 56 }));
+    g.append(T(XS + 2, BY + 16, join([info.building, 'Revizník ' + (typeof VERSION !== 'undefined' ? 'v' + VERSION : '')], ' · '), { size: 1.7, anchor: 'start', fill: '#555', max: 56 }));
     cellLabel(X1, BY, 'Zákazník', info.customer);
     cellLabel(X1, BY + 9, 'Adresa', info.address);
     cellLabel(X2, BY, 'Zakázka č.', info.number, { max: 28 });
