@@ -74,8 +74,8 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 62;
-const BUILD_DATE = '18. 12. 2026';
+const VERSION = 63;
+const BUILD_DATE = '20. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;
@@ -761,6 +761,14 @@ function combo(input, listKey) {
 }
 function revokeThumbs() { thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = []; }
 
+/* Zpět / Další: přepínání mezi přístroji téhož rozvaděče v pořadí ze seznamu Obsah; trasa uloží rozpracovaný detail (flush) */
+function devNav(n) {
+  const sib = (childMap().get(n.parentId || null) || []).filter(x => x.type === 'circuit');
+  const i = sib.findIndex(x => x.id === n.id);
+  const prev = i > 0 ? sib[i - 1] : null, next = i >= 0 && i < sib.length - 1 ? sib[i + 1] : null;
+  const btn = (label, t) => el('button', { type: 'button', class: 'btn', disabled: !t, onclick: () => nav(hashFor(t.id)) }, label);
+  return el('div', { class: 'devnav' }, btn('‹ Zpět', prev), el('span', { class: 'muted' }, i >= 0 ? (i + 1) + ' / ' + sib.length : ''), btn('Další ›', next));
+}
 function renderDetail() {
   openCombo = null;
   const pane = $('#detailPane');
@@ -787,6 +795,7 @@ function renderDetail() {
   const box = el('div', { class: 'detail' },
     crumbs,
     el('div', { class: 'dhead' }, icon(n.type, 'tico ' + n.type), el('h2', null, TYPE_NAME[n.type])),
+    n.type === 'circuit' ? devNav(n) : null,
     el('div', { class: 'panel' }, field('Název', nameIn)));
   { const fd = feederOf(n); if (fd) { const mb = nodes.get(fd.parentId);
     box.append(el('p', { class: 'hint' }, 'Podružný rozvaděč napájený z přístroje ', el('a', { href: hashFor(fd.id) }, fd.name), mb && mb.type === 'board' ? ' v rozvaděči ' : '', mb && mb.type === 'board' ? el('a', { href: hashFor(mb.id) }, mb.name) : null, '.')); } }
@@ -974,6 +983,7 @@ function renderDetail() {
     el('div', { id: 'pgrid' })));
   if (n.type === 'board') box.append(el('button', { type: 'button', class: 'btn block', id: 'openSchema', onclick: () => nav('#/schema/' + encodeURIComponent(n.id)) }, 'Jednopólové schéma (tisk / PDF)'));
   if (n.type === 'board') box.append(el('button', { type: 'button', class: 'btn block', id: 'copyBoard', onclick: () => copyBoard(n.id) }, 'Kopírovat rozvaděč (bez naměřených hodnot)'));
+  if (n.type === 'circuit') box.append(devNav(n));
   box.append(el('button', { type: 'button', class: 'btn danger block', onclick: () => deleteNode(n.id) }, 'Smazat tuto položku'));
   pane.append(box);
   renderPhotos(n.id);
