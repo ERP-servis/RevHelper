@@ -69,12 +69,12 @@ const DEVICE_LAYOUT = {
   switch: { prot: ['mfr', 'rated', 'poles', 'main'], meas: [] },
   rcd:   { prot: ['mfr', 'rcdType', 'rated', 'rcdIn', 'poles', 'rcdVer', 'main'], meas: RCD_MEAS },
   rcbo:  { prot: ['mfr', 'rcdType', 'char', 'rated', 'rcdIn', 'poles', 'icn', 'rcdVer', 'cable', 'main'], meas: CIRC_MEAS.concat(RCD_MEAS) },
-  spd:   { prot: ['mfr', 'spdType', 'poles', 'uc', 'up', 'spdIn', 'spdCond', 'spdFuse'], meas: ['rpe', 'indic'] },
+  spd:   { prot: ['mfr', 'spdType', 'poles', 'uc', 'up', 'spdIn', 'spdCond', 'spdFuse', 'preMain'], meas: ['rpe', 'indic'] },
   fuse:  { prot: ['mfr', 'fuseType', 'fuseSize', 'rated', 'cable', 'protBy'], meas: CIRC_MEAS },
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 63;
+const VERSION = 64;
 const BUILD_DATE = '20. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -145,7 +145,7 @@ function putNode(n) {
 const newBoard = () => ({ sys: '', feed: '', feedProt: '', noPlate: false, manufacturer: '', type: '', serial: '', year: '', un: '', inom: '', fn: '', phases: '', ip: '', prot: '', u1: '', u2: '', u3: '', z: '' });
 const BOARD_PHASES = ['1fáz', '3fáz'], BOARD_PROT = ['PEN', '2. třída'];
 const BOARD_VOLT_HINT = '207–253 V (230 V ±10 %)';
-const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '', iDelta: '', rcdId: '', mainRcd: false, main: false });
+const newDevice = () => ({ kind: 'mcb', manufacturer: '', characteristic: '', rcdType: '', rated: '', cable: '', riso: '', rpe: '', zs: '', rcdIn: '', tTrip: '', ub: '', spdType: '', uc: '', up: '', spdFuse: '', indic: '', fuseType: '', poles: '', icn: '', rcdVer: '', utest: '', polarity: '', t5: '', noTrip: '', testBtn: '', spdIn: '', spdCond: '', fuseSize: '', iDelta: '', rcdId: '', mainRcd: false, main: false, preMain: false });
 function normalizeNode(x) {
   const n = {
     id: String(x.id), parentId: x.parentId == null ? null : String(x.parentId), type: x.type,
@@ -352,6 +352,8 @@ function protectorOf(dn) {
 }
 /* hlavní přístroj rozvaděče (vypínač, jistič nebo chránič na přívodu před sběrnicí); starší příznak mainRcd platí dál */
 const isMainDev = dn => !!(dn && dn.type === 'circuit' && dn.device && ['mcb', 'rcd', 'rcbo', 'switch'].includes(dn.device.kind) && (dn.device.main || (dn.device.kind === 'rcd' && dn.device.mainRcd)));
+/* SPD zapojená na přívodu PŘED hlavním přístrojem (příznak device.preMain) */
+const isPreMain = dn => !!(dn && dn.type === 'circuit' && dn.device && dn.device.kind === 'spd' && dn.device.preMain);
 const mainDevIn = boardId => (childMap().get(boardId) || []).find(isMainDev) || null;
 const mainName = d => ({ switch: 'hlavní vypínač', mcb: 'hlavní jistič', rcd: 'hlavní chránič', rcbo: 'hlavní jistič-chránič' })[d && d.kind] || 'hlavní přístroj';
 /* chránič, který chrání celý rozvaděč */
@@ -382,6 +384,7 @@ function feedInfo(b) {
 function protNote(n) {
   if (n.type !== 'circuit' || !n.device) return '';
   if (isMainDev(n)) return mainName(n.device);
+  if (isPreMain(n)) return 'před hlavním přístrojem';
   const ids = x => splitDesig(x.name), p = [];
   const mr = mainRcdIn(n.parentId), pr = protectorOf(n);
   if (mr && mr !== n) p.push(ids(mr));
@@ -640,7 +643,7 @@ async function moveNode(id, dir) {
 /* rodič ve stromu: přístroj chráněný chráničem visí pod chráničem, ostatní přístroje pod hlavním přístrojem rozvaděče (je-li);
    hlavní přístroj a chrániče visí přímo v rozvaděči. Datový rodič (parentId) se tím nemění. */
 function treeParentId(n) {
-  if (n.type !== 'circuit' || !n.device || isMainDev(n)) return n.parentId || null;
+  if (n.type !== 'circuit' || !n.device || isMainDev(n) || isPreMain(n)) return n.parentId || null;
   if (n.device.kind !== 'rcd') { const pr = protectorOf(n); if (pr) return pr.id; }
   const m = mainDevIn(n.parentId);
   return m && m !== n ? m.id : (n.parentId || null);
@@ -844,6 +847,12 @@ function renderDetail() {
           fillDev();
         });
         return el('label', { class: 'chk full' }, c, el('span', null, 'Hlavní přístroj rozvaděče – na přívodu před sběrnicí (vypínač, jistič nebo chránič)'));
+      },
+      preMain: () => {
+        const c = el('input', { type: 'checkbox', 'aria-label': 'SPD před hlavním přístrojem' });
+        c.checked = !!d.preMain;
+        c.addEventListener('change', () => { d.preMain = c.checked; touch(n.id); });
+        return el('label', { class: 'chk full' }, c, el('span', null, 'Zapojena před hlavním přístrojem – na přívodu (ve stromu pod rozvaděčem, ne pod hlavním přístrojem)'));
       },
       protBy: () => {
         const sib = (childMap().get(n.parentId) || []).filter(x => x.type === 'circuit' && x.id !== n.id && x.device && x.device.kind === 'rcd');
@@ -1584,6 +1593,7 @@ function deviceParams(d, dn) {
   else p = [t('manufacturer'), chA, t('poles'), u('icn', 'kA', 'Icn'), t('cable')];
   if (dn) {
     if (isMainDev(dn)) p.push(mainName(d));
+    else if (isPreMain(dn)) p.push('před hlavním přístrojem');
     else { const mr = mainRcdIn(dn.parentId), pr = protectorOf(dn), lab = x => splitDesig(x.name) + (x.device.rcdIn ? ' (' + x.device.rcdIn + ' mA)' : ''); const L = [mr, pr].filter(Boolean).map(lab); if (L.length) p.push('chráněn ' + L.join(', ')); }
   }
   return p.filter(Boolean).join(', ');

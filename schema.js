@@ -133,7 +133,7 @@ const Schema = (() => {
     if (fd) items.push(['Napájen z', feed.from]);
     const note = first(bn.description);
     if (note) items.push(['Poznámka', note]);
-    infoTable(g, 6, 6, 186, 'Údaje o rozvaděči', items);
+    if (part === 0) infoTable(g, 6, 6, 186, 'Údaje o rozvaděči', items);     // údaje o rozvaděči jen na 1. listu
 
     /* přívod, hlavní chránič na přívodu, hlavní sběrnice */
     const n = cols.length, xe = Math.max(X0 + n * CW, XF + 40), cxOf = i => X0 + i * CW + CW / 2;
@@ -147,6 +147,13 @@ const Schema = (() => {
       g.append(T(XF + 3.6, 48, splitName(main.name).id, { size: 2.4, bold: true, anchor: 'start', max: 20 }),
         T(XF + 3.6, 50.8, ['rcd', 'rcbo'].includes(md.kind) ? join([t(md, 'rated') && t(md, 'rated') + ' A', t(md, 'rcdIn') && t(md, 'rcdIn') + ' mA', t(md, 'rcdVer').startsWith('Selektivní') ? 'S' : ''], ' · ') : first(kindInfo(md).spec), { size: 1.8, anchor: 'start', max: 30 }));
     } else g.append(line(XF, 40, XF, YB, 0.6));
+    /* SPD zapojená na přívodu před hlavním přístrojem: odbočka vlevo od přívodu */
+    (p.pre || []).forEach((pn, i) => {
+      const pd = pn.device || newDevice(), px = Math.max(10, 12 - i * 4), nm = splitName(pn.name);
+      g.append(line(px, 42, XF, 42), circleDot(XF, 42));
+      symbol(g, px, pd, 40, 42, 58, true);
+      g.append(T(px, 63.5 + i * 3.6, nm.id, { size: 2.2, bold: true, anchor: 'middle', max: 14 }));
+    });
     g.append(line(XF, YB, xe, YB, 1.3));
     const ph = three ? '3/N/PE' : (b.phases === '1fáz' ? '1/N/PE' : '');
     g.append(T(xe, YB - 2.2, join([ph && ph + ' ~', t(b, 'fn') && t(b, 'fn') + ' Hz', t(b, 'un') && t(b, 'un') + ' V', t(b, 'sys')], ' '), { size: 2, anchor: 'end', max: 90 }));
@@ -167,7 +174,7 @@ const Schema = (() => {
     }
 
     /* tabulka pod schématem */
-    const ROWS = [['Obvod', 5], ['Spotřebič', 9], ['Kabel', 7], ['Jištění', 10]];
+    const ROWS = [['Obvod', 5], ['Kabel', 7], ['Jištění', 10]];
     let ry = TY;
     ROWS.forEach(([lab, h]) => {
       g.append(rect(6, ry, X0 - 6, h, { fill: '#dfe3e8' }), T(8, ry + h / 2 + 0.7, lab, { size: 2.1, anchor: 'start', bold: true }));
@@ -186,7 +193,6 @@ const Schema = (() => {
       const cell = (lines, y0, h) => lines.forEach((ln, k) => g.append(T(cx, y0 + (h - (lines.length - 1) * 2.4) / 2 + 0.7 + k * 2.4, ln, { size: 1.9, max: CW - 1.6 })));
       let y = TY;
       g.append(T(cx, y + 3.7, nm.id, { size: 2.4, bold: true, max: CW - 2 })); y += 5;
-      cell(wrap(loadTxt, 1.9, CW - 1.6, 3), y, 9); y += 9;
       const cab = d.kind === 'spd' ? join([t(d, 'spdFuse') && 'pojistka ' + t(d, 'spdFuse'), t(d, 'spdCond') && 'Cu ' + t(d, 'spdCond') + ' mm²'], ', ') : t(d, 'cable');
       cell(wrap(cab, 1.9, CW - 1.6, 3), y, 7); y += 7;
       cell([ki.kind, ...wrap(join([ki.spec, ki.par], ' · '), 1.9, CW - 1.6, 3)].slice(0, 4), y, 10);
@@ -214,7 +220,8 @@ const Schema = (() => {
   /* sestaví dokument jednoho rozvaděče (více listů jen tehdy, když se přístroje nevejdou na jeden) */
   function build(bn, job) {
     const cm = childMap(), plan = [];
-    const main = mainDevIn(bn.id), devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit' && k !== main);
+    const main = mainDevIn(bn.id), pre = (cm.get(bn.id) || []).filter(k => k !== main && isPreMain(k));
+    const devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit' && k !== main && !isPreMain(k));
     /* pořadí sloupců: chránič a za ním jističe, které chrání (skupina se nedělí mezi listy, dokud se vejde) */
     const protd = new Set(devs.filter(x => protectorOf(x)).map(x => x.id)), groups = [];
     for (const dn of devs) {
@@ -228,7 +235,7 @@ const Schema = (() => {
       for (const it of gr) { if (cur.length >= COLS) { sheets.push(cur); cur = []; } cur.push(it); }
     }
     if (cur.length || !sheets.length) sheets.push(cur);
-    sheets.forEach((cols, i) => plan.push({ board: bn, cols, part: i, parts: sheets.length, main, sheetNo: i + 1, sheetCount: sheets.length }));
+    sheets.forEach((cols, i) => plan.push({ board: bn, cols, part: i, parts: sheets.length, main, pre, sheetNo: i + 1, sheetCount: sheets.length }));
     let root = bn; while (root.parentId && nodes.has(root.parentId)) root = nodes.get(root.parentId);
     const info = { customer: job ? job.customer : '', address: job ? job.address : '', number: job ? job.number : '', date: new Date().toLocaleDateString('cs-CZ'), building: root.type === 'building' ? root.name : '' };
     const doc = document.createElement('div');
