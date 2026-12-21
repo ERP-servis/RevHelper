@@ -287,6 +287,8 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
   .schemadoc .sheet { width: 276mm; min-width: 0; height: 189mm; padding: 0; zoom: 1 !important; border: 0; box-shadow: none; page-break-after: always; break-after: page; overflow: hidden; }
   .schemadoc .sheet:last-child { page-break-after: auto; break-after: auto; }
   .schemadoc .sheetsvg { width: 276mm; height: 189mm; }
+  .schemadoc.a3 .sheet { width: 400mm; height: 277mm; }
+  .schemadoc.a3 .sheetsvg { width: 400mm; height: 277mm; }
   .protdoc { border: 0; padding: 0; width: auto; box-shadow: none; zoom: 1 !important; }
   .protdoc table { font-size: 6.5pt; width: 100%; table-layout: auto; }
   .protdoc th, .protdoc td { padding: 1.5px 2px; }
@@ -331,6 +333,8 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
 .schemadoc { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .schemadoc .sheet { background: #fff; border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.25); width: 1123px; height: 794px; padding: 38px; box-sizing: border-box; flex: none; }   /* list A4 na šířku: 297 × 210 mm */
 .schemadoc .sheetsvg { display: block; width: 100%; height: auto; }
+.schemadoc.a3 .sheet { width: 1587px; height: 1123px; }   /* list A3 na šířku: 420 × 297 mm */
+#topActions select { min-height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: inherit; font: inherit; font-size: 14px; }
 
 /* protokol vykreslený do PDF (iPhone): vzhled jako při tisku na A4 na výšku, mimo obrazovku */
 .pdfhost { position: absolute; left: -30000px; top: 0; width: 718px; background: #fff; color: #000; }

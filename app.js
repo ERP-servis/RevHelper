@@ -74,8 +74,8 @@ const DEVICE_LAYOUT = {
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 66;
-const BUILD_DATE = '20. 12. 2026';
+const VERSION = 67;
+const BUILD_DATE = '21. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;
@@ -450,9 +450,13 @@ function route(force) {
     renderJobs();
   } else if (r.v === 'schema') {
     revokeThumbs();
+    const fmtSel = el('select', { id: 'schemaFmt', 'aria-label': 'Formát listu schématu' }, el('option', { value: 'A4' }, 'A4 na šířku'), el('option', { value: 'A3' }, 'A3 na šířku'));
+    fmtSel.value = schemaFmt;
+    fmtSel.addEventListener('change', () => { schemaFmt = fmtSel.value === 'A3' ? 'A3' : 'A4'; localStorage.setItem('schemaFmt', schemaFmt); renderSchema(r.id); });
     act.append(
       el('button', { type: 'button', class: 'btn', onclick: () => { const nd = r.id && nodes.get(r.id); if (nd) go(nd.id); else nav('#/zakazky'); } }, 'Zpět'),
-      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('landscape', 'schema.pdf') }, 'Tisk / PDF'));
+      fmtSel,
+      el('button', { type: 'button', class: 'btn primary', onclick: () => printDoc('landscape', 'schema-' + schemaFmt.toLowerCase() + '.pdf') }, 'Tisk / PDF'));
     renderSchema(r.id);
   } else if (r.v === 'prot') {
     revokeThumbs();
@@ -1795,6 +1799,9 @@ function renderRev() {
 }
 
 /* ---------- jednopólové schéma (tisk / PDF) ---------- */
+/* formát listu schématu: A4 nebo A3, vždy na šířku (pamatuje se) */
+let schemaFmt = localStorage.getItem('schemaFmt') === 'A3' ? 'A3' : 'A4';
+const pageFmt = orient => orient === 'landscape' ? schemaFmt : 'A4';        // protokol je vždy A4 na výšku
 function renderSchema(id) {
   const v = $('#schemaView');
   v.textContent = '';
@@ -1803,8 +1810,8 @@ function renderSchema(id) {
   const cm = childMap();
   const nd = id && nodes.get(id);
   if (!nd || nd.type !== 'board') { v.append(el('p', { class: 'pempty' }, 'Schéma se vytváří pro jeden rozvaděč: otevři rozvaděč v kartě Elektroinstalace a klepni na „Jednopólové schéma“.')); return; }
-  const doc = Schema.build(nd, jobOf());
-  v.append(el('p', { class: 'hint noprint', style: 'margin:0 0 10px' }, 'Počet listů: ' + doc.sheets + '. Tisk na A4 na šířku (Tisk / PDF). Údaje se berou z karty Elektroinstalace, kabel a jištění přívodu podružného rozvaděče z napájejícího přístroje.'), doc.el);
+  const doc = Schema.build(nd, jobOf(), schemaFmt);
+  v.append(el('p', { class: 'hint noprint', style: 'margin:0 0 10px' }, 'Počet listů: ' + doc.sheets + '. Tisk na ' + schemaFmt + ' na šířku (Tisk / PDF); formát se volí nahoře. Údaje se berou z karty Elektroinstalace, kabel a jištění přívodu podružného rozvaděče z napájejícího přístroje.'), doc.el);
   fitSheets();
 }
 
@@ -1965,7 +1972,7 @@ function printDoc(orient, name) {
   if (isStandalone()) { makePdf(orient, name).catch(err => showPdfDialog(null, name, 'PDF se nepodařilo vytvořit: ' + (err && err.message || err))); return; }
   let st = document.getElementById('pageStyle');
   if (!st) { st = document.createElement('style'); st.id = 'pageStyle'; document.head.append(st); }
-  st.textContent = '@page { size: A4 ' + orient + '; margin: 10mm; }';
+  st.textContent = '@page { size: ' + pageFmt(orient) + ' ' + orient + '; margin: 10mm; }';
   window.print();
 }
 
@@ -2001,15 +2008,16 @@ const newPageCanvas = (w, h) => { const cv = document.createElement('canvas'); c
 
 /* listy schématu (SVG) → stránky A4 na šířku */
 async function schemaPages() {
-  const pages = [], K = 10;                     // 10 px na mm
+  const pages = [], a3 = schemaFmt === 'A3', K = a3 ? 7 : 10;                     // px na mm (A3 menší, ať obrázek není obří)
+  const PWm = a3 ? 420 : 297, PHm = a3 ? 297 : 210, SWm = PWm - 20, SHm = PHm - 20;   // stránka a kresba bez okrajů 10 mm (A4 276 × 189 mm, A3 400 × 277 mm)
   for (const svg of document.querySelectorAll('#schemaView .sheet svg')) {
     const c = svg.cloneNode(true);
-    c.setAttribute('width', 276 * K); c.setAttribute('height', 189 * K);
+    c.setAttribute('width', SWm * K); c.setAttribute('height', SHm * K);
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)], { type: 'image/svg+xml;charset=utf-8' }));
     const img = new Image();
     await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('List schématu se nepodařilo vykreslit.')); img.src = url; });
-    const [cv, ctx] = newPageCanvas(297 * K, 210 * K);
-    ctx.drawImage(img, 10 * K, 10 * K, 276 * K, 189 * K);
+    const [cv, ctx] = newPageCanvas(PWm * K, PHm * K);
+    ctx.drawImage(img, 10 * K, 10 * K, SWm * K, SHm * K);
     URL.revokeObjectURL(url);
     pages.push(await canvasJpeg(cv));
   }
@@ -2087,7 +2095,7 @@ async function protocolPages() {
 async function makePdf(orient, name) {
   const pages = orient === 'landscape' ? await schemaPages() : await protocolPages();
   if (!pages.length) throw new Error('Není co exportovat.');
-  const blob = orient === 'landscape' ? buildPdf(pages, 297, 210) : buildPdf(pages, 210, 297);
+  const blob = orient === 'landscape' ? (schemaFmt === 'A3' ? buildPdf(pages, 420, 297) : buildPdf(pages, 297, 210)) : buildPdf(pages, 210, 297);
   showPdfDialog(blob, name || (orient === 'landscape' ? 'schema.pdf' : 'protokol.pdf'));
 }
 /* sdílení musí vyjít přímo z klepnutí uživatele, proto se PDF nejdřív sestaví a pak se nabídne tlačítkem */
@@ -2110,13 +2118,13 @@ function showPdfDialog(blob, name, error) {
 const setPageStyle = orient => {
   let st = document.getElementById('pageStyle');
   if (!st) { st = document.createElement('style'); st.id = 'pageStyle'; document.head.append(st); }
-  st.textContent = '@page { size: A4 ' + orient + '; margin: 10mm; }';
+  st.textContent = '@page { size: ' + pageFmt(orient) + ' ' + orient + '; margin: 10mm; }';
 };
 window.addEventListener('beforeprint', () => setPageStyle(/^#\/schema/.test(location.hash) ? 'landscape' : 'portrait'));
 
 /* náhled dokumentu na obrazovce je list A4 (protokol 794 px na výšku, schéma 1123 px na šířku); na užším displeji se zmenší */
 function fitSheets() {
-  for (const [sel, w, host] of [['.protdoc', 794, '#protView'], ['.schemadoc .sheet', 1123, '#schemaView']]) {
+  for (const [sel, w, host] of [['.protdoc', 794, '#protView'], ['.schemadoc .sheet', schemaFmt === 'A3' ? 1587 : 1123, '#schemaView']]) {
     const h = document.querySelector(host);
     if (!h || h.hidden || !h.clientWidth) continue;
     const z = Math.min(1, (h.clientWidth - 28) / w);

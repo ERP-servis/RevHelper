@@ -4,9 +4,16 @@
 'use strict';
 const Schema = (() => {
   const NS = 'http://www.w3.org/2000/svg';
-  const W = 276, H = 189;
-  const COLS = 10, CW = 23, X0 = 34;          // přístrojů na listu, šířka sloupce, začátek sběrnice
-  const XF = 22, YB = 60, Y2 = 88, YL = 100, CT = 120, TY = 129;  // přívod (x), hlavní sběrnice, sběrnice za chráničem, značky přístrojů, spotřebiče, tabulka
+  const CW = 23, X0 = 34, XF = 22;            // šířka sloupce, začátek sběrnice, přívod (x)
+  /* rozměry podle formátu listu (A4 / A3 na šířku, vždy bez okrajů tisku 10 mm): W × H [mm], přístrojů na listu, svislé souřadnice:
+     hlavní sběrnice, sběrnice za chráničem, značky přístrojů, spotřebiče, tabulka, razítko */
+  const FMT = {
+    A4: { W: 276, H: 189, COLS: 10, YB: 60, Y2: 88, YL: 100, CT: 120, TY: 129 },
+    A3: { W: 400, H: 277, COLS: 15, YB: 74, Y2: 110, YL: 124, CT: 148, TY: 160 }
+  };
+  let W, H, COLS, YB, Y2, YL, CT, TY;
+  const setFmt = f => ({ W, H, COLS, YB, Y2, YL, CT, TY } = FMT[f] || FMT.A4);
+  setFmt('A4');
   const FONT = 'Arial, Helvetica, sans-serif';
 
   function s(tag, attrs, ...kids) {
@@ -201,8 +208,8 @@ const Schema = (() => {
     });
 
     /* razítko */
-    const SX = 78;                                                              // razítko vpravo dole (pravý okraj 270 mm)
-    const BY = 166, BH = 18, XS = 6 + SX, XE = 192 + SX, X1 = 66 + SX, X2 = 130 + SX, X3 = 162 + SX;
+    const SX = W - 198;                                                         // razítko vpravo dole (pravý okraj W − 6 mm)
+    const BY = H - 23, BH = 18, XS = 6 + SX, XE = 192 + SX, X1 = 66 + SX, X2 = 130 + SX, X3 = 162 + SX;
     g.append(rect(XS, BY, XE - XS, BH, { 'stroke-width': 0.6 }), line(X1, BY, X1, BY + BH, 0.5), line(X2, BY, X2, BY + BH, 0.5), line(X3, BY, X3, BY + BH - 9, 0.4), line(X1, BY + 9, XE, BY + 9, 0.3));
     const cellLabel = (x, y, l, v, o) => g.append(T(x + 1.5, y + 2.7, l, { size: 1.6, anchor: 'start', fill: '#555' }), T(x + 1.5, y + 6.9, v, Object.assign({ size: 2.4, anchor: 'start', max: 58 }, o || {})));
     g.append(T(XS + 2, BY + 4.5, 'JEDNOPÓLOVÉ SCHÉMA ZAPOJENÍ', { size: 2.1, anchor: 'start', bold: true }));
@@ -221,7 +228,8 @@ const Schema = (() => {
   const circleDot = (cx, cy) => s('circle', { cx, cy, r: 0.8, fill: '#000', 'stroke-width': 0.2 });
 
   /* sestaví dokument jednoho rozvaděče (více listů jen tehdy, když se přístroje nevejdou na jeden) */
-  function build(bn, job) {
+  function build(bn, job, fmt) {
+    setFmt(fmt);
     const cm = childMap(), plan = [];
     const main = mainDevIn(bn.id), pre = (cm.get(bn.id) || []).filter(k => k !== main && isPreMain(k));
     const devs = (cm.get(bn.id) || []).filter(k => k.type === 'circuit' && k !== main && !isPreMain(k));
@@ -242,7 +250,7 @@ const Schema = (() => {
     let root = bn; while (root.parentId && nodes.has(root.parentId)) root = nodes.get(root.parentId);
     const info = { customer: job ? job.customer : '', address: job ? job.address : '', number: job ? job.number : '', date: new Date().toLocaleDateString('cs-CZ'), building: root.type === 'building' ? root.name : '' };
     const doc = document.createElement('div');
-    doc.className = 'schemadoc';
+    doc.className = 'schemadoc ' + (FMT[fmt] ? fmt.toLowerCase() : 'a4');
     for (const p of plan) { const w = document.createElement('div'); w.className = 'sheet'; w.append(sheet(p, info)); doc.append(w); }
     return { el: doc, sheets: plan.length };
   }
