@@ -1842,6 +1842,16 @@ async function createDemo() {
   dev(rb1, 'FA1 – Osvětlení', 'Osvětlení kanceláří 1. NP', { kind: 'rcbo', manufacturer: 'Eaton', characteristic: 'B', rcdType: 'A', rated: '10', rcdIn: '30', poles: '1P+N', icn: '10', rcdVer: 'Nezpožděný', cable: 'CYKY-J 3×1,5', utest: '500', riso: '350', rpe: '0,41', zs: '0,92', iDelta: '21', tTrip: '24', t5: '11', noTrip: 'OK', ub: '6,2', testBtn: 'OK' });
   dev(rb1, 'P1 – Pojistka bojler', 'Ohřívač vody 3,3 kW', { kind: 'fuse', manufacturer: 'OEZ', fuseType: 'gG', fuseSize: 'D02', rated: '25', cable: 'CYKY-J 5×4', utest: '500', riso: '180', rpe: '0,28', zs: '0,60' });
   dev(rb1, 'X1 – Zásuvka sklad', 'Pevně připojený spotřebič ve skladu', { kind: 'other', manufacturer: 'Legrand', rated: '16', poles: '1P', cable: 'CYKY-J 3×2,5', utest: '500', riso: '95', rpe: '0,55', zs: '1,10' });
+  /* další obvody (1. až 3. NP, technologie): ukázka listu schématu s více než 15 přístroji (A3 dvě řady, A4 dva listy) */
+  mcb(rb1, 'F3 – Světla chodba', 'Osvětlení chodeb 1. NP', 'B', '10', '1P', '6', 'CYKY-J 3×1,5', { riso: '380', rpe: '0,35', zs: '0,90' });
+  mcb(rb1, 'F4 – Zásuvky 2. NP', 'Zásuvky v kancelářích 2. NP', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { rcdId: fi1.id, riso: '>200', rpe: '0,34', zs: '0,88' });
+  mcb(rb1, 'F7 – Světla 2. NP', 'Osvětlení kanceláří 2. NP', 'B', '10', '1P', '6', 'CYKY-J 3×1,5', { riso: '410', rpe: '0,37', zs: '0,93' });
+  mcb(rb1, 'F8 – Zásuvky 3. NP', 'Zásuvky v kancelářích 3. NP', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { rcdId: fi1.id, riso: '>200', rpe: '0,40', zs: '0,97' });
+  mcb(rb1, 'F9 – Světla 3. NP', 'Osvětlení kanceláří 3. NP', 'B', '10', '1P', '6', 'CYKY-J 3×1,5', { riso: '390', rpe: '0,42', zs: '0,99' });
+  mcb(rb1, 'F10 – Vzduchotechnika', 'Vzduchotechnická jednotka', 'C', '16', '3P', '10', 'CYKY-J 5×2,5', { riso: '260', rpe: '0,29', zs: '0,52' });
+  mcb(rb1, 'F11 – Klimatizace', 'Klimatizační jednotky 1. NP', 'C', '20', '3P', '10', 'CYKY-J 5×4', { riso: '240', rpe: '0,27', zs: '0,48' });
+  mcb(rb1, 'F12 – Serverovna', 'Zásuvky a technologie serverovny', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { riso: '330', rpe: '0,31', zs: '0,86' });
+  mcb(rb1, 'F13 – Světla venku', 'Venkovní osvětlení parkoviště', 'B', '10', '1P', '6', 'CYKY-J 3×1,5', { riso: '300', rpe: '0,44', zs: '1,02' });
   const f5 = mcb(rb1, 'F5 – Rozvaděč sklad', 'Napájení podružného rozvaděče RP1', 'B', '32', '3P', '10', 'CYKY-J 5×6', { riso: '250', rpe: '0,22', zs: '0,70' });
   const f6 = mcb(rb1, 'F6 – Rozvaděč venku', 'Napájení podružného rozvaděče RP2', 'B', '16', '1P', '6', 'CYKY-J 3×2,5', { riso: '280', rpe: '0,30', zs: '0,88' });
 
