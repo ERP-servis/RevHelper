@@ -83,7 +83,7 @@ function cableFor(d) {
   return 'CYKY-J ' + (/^(1P|1P\+N|2P)$/.test(d.poles) ? 3 : 5) + '×' + s;
 }
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 69;
+const VERSION = 70;
 const BUILD_DATE = '21. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -850,7 +850,7 @@ function renderDetail() {
       rcdType: () => field('Typ', combo(inp('rcdType', 'Typ chrániče', { placeholder: 'např. A' }), 'rcdTypes')),
       rated: () => { const i = inp('rated', 'Jmenovitý proud', { inputmode: 'decimal' }); i.addEventListener('input', autoCable); return field('Jmenovitý proud [A]', combo(i, 'rated')); },
       rcdIn: () => num('rcdIn', 'IΔn [mA]', 'Jmenovitý reziduální proud IΔn'),
-      rcdVer: () => field('Provedení', sel('rcdVer', 'Provedení chrániče', getLists().rcdVer)),
+      rcdVer: () => { if (!d.rcdVer) { d.rcdVer = 'Nezpožděný'; touch(n.id); } return field('Provedení', sel('rcdVer', 'Provedení chrániče', getLists().rcdVer)); },
       poles: () => { const s = sel('poles', 'Počet pólů', getLists().poles); s.addEventListener('change', autoCable); return field('Počet pólů', s); },
       icn: () => field('Icn [kA]', combo(inp('icn', 'Zkratová odolnost Icn', { inputmode: 'decimal' }), 'icn')),
       cable: () => field('Kabel', combo(inp('cable', 'Kabel', { placeholder: 'např. CYKY-J 3×2,5' }), 'cables'), 'full'),
@@ -1761,6 +1761,13 @@ function revDevice(n) {
     let ch = false;
     if (!d.utest) { d.utest = '500'; ch = true; }
     if (!d.riso) { d.riso = '>999'; ch = true; }
+    if (ch) touch(n.id);
+  }
+  /* předvyplnění u chrániče a jističe-chrániče: zkouška 0,5× IΔn a tlačítko TEST = OK */
+  if (L.meas.includes('testBtn')) {
+    let ch = false;
+    if (!d.noTrip) { d.noTrip = 'OK'; ch = true; }
+    if (!d.testBtn) { d.testBtn = 'OK'; ch = true; }
     if (ch) touch(n.id);
   }
   const upd = () => {
