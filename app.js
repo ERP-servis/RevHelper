@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 /* Revizník – logika aplikace: databáze, strom, detail, nastavení, záloha, navigace. */
 
 /* ---------- ikony ---------- */
@@ -73,8 +73,17 @@ const DEVICE_LAYOUT = {
   fuse:  { prot: ['mfr', 'fuseType', 'fuseSize', 'rated', 'cable', 'protBy'], meas: CIRC_MEAS },
   other: { prot: ['mfr', 'rated', 'poles', 'cable', 'protBy'], meas: CIRC_MEAS }
 };
+/* navržený kabel CYKY-J podle jmenovitého proudu a počtu pólů (jen přístroje s polem Kabel a Počet pólů) */
+function cableFor(d) {
+  if (!d || !DEVICE_LAYOUT[d.kind] || !DEVICE_LAYOUT[d.kind].prot.includes('cable') || !DEVICE_LAYOUT[d.kind].prot.includes('poles')) return '';
+  const a = parseFloat(String(d.rated || '').replace(',', '.'));
+  if (!(a > 0) || !d.poles) return '';
+  const s = a <= 10 ? '1,5' : a <= 20 ? '2,5' : a <= 25 ? '4' : a <= 32 ? '6' : a <= 50 ? '10' : a <= 63 ? '16' : '';
+  if (!s) return '';
+  return 'CYKY-J ' + (/^(1P|1P\+N|2P)$/.test(d.poles) ? 3 : 5) + '×' + s;
+}
 const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 68;
+const VERSION = 69;
 const BUILD_DATE = '21. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -824,14 +833,25 @@ function renderDetail() {
       return s;
     };
     const num = (key, label, aria) => field(label, inp(key, aria || label.replace(/ \[.*\]$/, ''), { inputmode: 'decimal' }));
+    /* předvyplnění kabelu podle jmenovitého proudu a počtu pólů; přepíše se jen prázdné pole nebo dřívější návrh, ručně zadaný kabel zůstane */
+    let lastSug = cableFor(d);
+    const autoCable = () => {
+      const sug = cableFor(d);
+      if (sug && (!d.cable || d.cable === lastSug)) {
+        d.cable = sug;
+        const ci = box.querySelector('input[aria-label="Kabel"]'); if (ci) ci.value = sug;
+        touch(n.id);
+      }
+      lastSug = sug;
+    };
     const FIELDS = {
       mfr: () => field('Výrobce', combo(inp('manufacturer', 'Výrobce'), 'manufacturers'), 'full'),
       char: () => field('Charakteristika', sel('characteristic', 'Charakteristika', getLists().characteristics)),
       rcdType: () => field('Typ', combo(inp('rcdType', 'Typ chrániče', { placeholder: 'např. A' }), 'rcdTypes')),
-      rated: () => field('Jmenovitý proud [A]', combo(inp('rated', 'Jmenovitý proud', { inputmode: 'decimal' }), 'rated')),
+      rated: () => { const i = inp('rated', 'Jmenovitý proud', { inputmode: 'decimal' }); i.addEventListener('input', autoCable); return field('Jmenovitý proud [A]', combo(i, 'rated')); },
       rcdIn: () => num('rcdIn', 'IΔn [mA]', 'Jmenovitý reziduální proud IΔn'),
       rcdVer: () => field('Provedení', sel('rcdVer', 'Provedení chrániče', getLists().rcdVer)),
-      poles: () => field('Počet pólů', sel('poles', 'Počet pólů', getLists().poles)),
+      poles: () => { const s = sel('poles', 'Počet pólů', getLists().poles); s.addEventListener('change', autoCable); return field('Počet pólů', s); },
       icn: () => field('Icn [kA]', combo(inp('icn', 'Zkratová odolnost Icn', { inputmode: 'decimal' }), 'icn')),
       cable: () => field('Kabel', combo(inp('cable', 'Kabel', { placeholder: 'např. CYKY-J 3×2,5' }), 'cables'), 'full'),
       spdType: () => field('Typ SPD', sel('spdType', 'Typ SPD', getLists().spdTypes)),
@@ -1736,6 +1756,13 @@ function revDevice(n) {
   const badge = el('span', { class: 'rv-ok', 'aria-hidden': 'true' });
   const fold = L.meas.length > 0;
   const card = el(fold ? 'details' : 'div', { class: 'rv-dev' + (fold ? ' rv-fold' : '') });
+  /* předvyplnění: zkušební napětí 500 V a Riso >999 MΩ (stačí přepsat, když je naměřeno jinak) */
+  if (L.meas.includes('riso')) {
+    let ch = false;
+    if (!d.utest) { d.utest = '500'; ch = true; }
+    if (!d.riso) { d.riso = '>999'; ch = true; }
+    if (ch) touch(n.id);
+  }
   const upd = () => {
     card.querySelectorAll('[data-lim]').forEach(e => { e.textContent = limitHint(e.dataset.lim, d); });
     if (L.meas.length) { const ok = L.meas.every(k => String(d[k] || '').trim()); badge.textContent = ok ? '✓' : ''; card.classList.toggle('done', ok); }
