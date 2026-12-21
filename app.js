@@ -82,8 +82,7 @@ function cableFor(d) {
   if (!s) return '';
   return 'CYKY-J ' + (/^(1P|1P\+N|2P)$/.test(d.poles) ? 3 : 5) + '×' + s;
 }
-const wide = () => matchMedia('(min-width: 800px)').matches;
-const VERSION = 70;
+const VERSION = 71;
 const BUILD_DATE = '21. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
@@ -367,7 +366,6 @@ const mainDevIn = boardId => (childMap().get(boardId) || []).find(isMainDev) || 
 const mainName = d => ({ switch: 'hlavní vypínač', mcb: 'hlavní jistič', rcd: 'hlavní chránič', rcbo: 'hlavní jistič-chránič' })[d && d.kind] || 'hlavní přístroj';
 /* chránič, který chrání celý rozvaděč */
 const mainRcdIn = boardId => { const m = mainDevIn(boardId); return m && (m.device.kind === 'rcd' || m.device.kind === 'rcbo') ? m : null; };
-const isMainRcd = isMainDev;
 function protectedBy(rcd) {
   if (!rcd || rcd.type !== 'circuit' || !rcd.device || rcd.device.kind !== 'rcd') return [];
   return (childMap().get(rcd.parentId) || []).filter(x => x.type === 'circuit' && protectorOf(x) === rcd);

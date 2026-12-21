@@ -72,8 +72,6 @@ h1, h2, h3, p { margin: 0; }
   #shell[data-show="tree"] #detailPane { display: none; }
   #shell[data-show="detail"] #treePane { display: none; }
 }
-.only-narrow { display: none !important; }
-@media (max-width: 799px) { .only-narrow { display: inline-flex !important; } }
 
 /* ---------- ikony, tlačítka, vstupy ---------- */
 .ic { display: inline-flex; width: 22px; height: 22px; flex: none; }
