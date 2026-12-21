@@ -78,7 +78,7 @@ function cableFor(d) {
   if (!d || !DEVICE_LAYOUT[d.kind] || !DEVICE_LAYOUT[d.kind].prot.includes('cable') || !DEVICE_LAYOUT[d.kind].prot.includes('poles')) return '';
   const a = parseFloat(String(d.rated || '').replace(',', '.'));
   if (!(a > 0) || !d.poles) return '';
-  const s = a <= 10 ? '1,5' : a <= 20 ? '2,5' : a <= 25 ? '4' : a <= 32 ? '6' : a <= 50 ? '10' : a <= 63 ? '16' : '';
+  const s = a <= 10 ? '1,5' : a <= 16 ? '2,5' : a <= 25 ? '4' : a <= 32 ? '6' : a <= 50 ? '10' : a <= 63 ? '16' : '';
   if (!s) return '';
   return 'CYKY-J ' + (/^(1P|1P\+N|2P)$/.test(d.poles) ? 3 : 5) + '×' + s;
 }
