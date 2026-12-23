@@ -3,7 +3,7 @@
 PWA pro revizní techniky elektroinstalací. Čisté HTML + CSS + vanilla JS, bez frameworků, bez build kroku, bez externích zdrojů, celé rozhraní česky. Plné zadání: `docs/ZADANI.md` (je závazné, včetně kapitoly 15 „Známé nástrahy“).
 
 ## Soubory
-index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, routing), draw.js (karta Hromosvod – náčrt, globální `Draw`), schema.js (jednopólové schéma rozvaděče, globální `Schema`), sw.js, manifest.webmanifest, 3 PNG ikony. Pořadí skriptů: draw.js, schema.js, pak app.js. draw.js používá globály z app.js (`el`, `icon`, `db`, `txDone`) až za běhu.
+index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, routing), draw.js (karta Hromosvod – náčrt, globální `Draw`), schema.js (jednopólové schéma rozvaděče, globální `Schema`), sw.js, manifest.webmanifest, 3 PNG ikony, logo-light.png / logo-dark.png. Pořadí skriptů: draw.js, schema.js, pak app.js. draw.js používá globály z app.js (`el`, `icon`, `db`, `txDone`) až za běhu.
 
 ## Pravidla
 - Cesty jen relativní (běží i v podsložce). Žádné CDN a externí zdroje.
@@ -11,10 +11,10 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - `[hidden]{display:none!important}` musí zůstat úplně nahoře ve style.css. Styl segmentovaných přepínačů cílí na `.seg label > span`.
 - IndexedDB `reviznik-db` v3 (stores nodes, photos+index nodeId, drawings, jobs). Upgrade vytváří jen chybějící stores.
 - Načtení zálohy je SLOUČENÍ, nikdy přepsání (větší `updatedAt` vyhrává).
-- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v71. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
+- Service worker: síť má přednost, cache jen při výpadku. **Při každé změně souborů zvyš `CACHE` v sw.js (`reviznik-vN`) a verzi v patičce Nastavení.** Aktuálně v72. Verze a datum sestavení jsou v `app.js` (`VERSION`, `BUILD_DATE`) a zobrazují se v patičce Nastavení; při každé změně obojí aktualizuj.
 - Každé uložení uzlu nastaví `updatedAt`; detail se ukládá s debouncem 400 ms a při změně trasy okamžitě (`flush()`).
 
-## Změny proti původnímu zadání (verze 6 až 71)
+## Změny proti původnímu zadání (verze 6 až 72)
 - Karta „Kreslení“ je přejmenovaná na **Hromosvod** (titulek, `aria-label` záložky, hash `#/hromosvod`; starý `#/kresleni` funguje jako alias). Obsahuje přepínač **Náčrt / Svody (n)**.
 - Náčrt (půdorys budovy, vedení hromosvodu na střeše, pozice svodů) má nástroje **Pero** (volný pohyb), **Úsečka** (tažení od bodu k bodu, přichytává se ke koncům existujících čar a k úhlům po 45°), Guma, Posun. Úsečka je tah se dvěma body, takže guma, zpět/znovu i záloha fungují beze změny. Volba barvy/tloušťky při gumě nebo posunu vrátí poslední kreslicí nástroj (pero nebo úsečku).
 - **Seznam svodů**: pořadové číslo + zemní odpor [Ω] (volný text), v `drawings` pod id `svody` ({items:[{id,no,r}], updatedAt}), bez změny verze DB. Záloha má klíč `svody`; při načtení vyhrává novější `updatedAt` (stejně jako náčrt).
@@ -32,6 +32,7 @@ index.html, style.css, app.js (databáze, strom, detail, nastavení, záloha, ro
 - **Migrace (v18):** `migrate()` (při startu i po importu) přiřadí budovy bez `jobId` do zakázky `legacy` („Původní data“) a starý jediný náčrt (`main`) a svody (`svody`) přesune k první budově. Záloha verze 3 má klíče `jobs` a `drawings` (všechny záznamy náčrtů a svodů); starší klíče `drawing` a `svody` import dál čte. Jediná existující zakázka se při startu vybere sama; aplikace se vždy spouští na kartě Zakázky (od v22).
 
 ## Rozhodnutí tam, kde zadání mlčelo
+- **Logo (v72):** loga dodal uživatel. Úvodní obrazovka ukazuje `logo-light.png` (černé, světlý režim) nebo `logo-dark.png` (bílé, tmavý režim), přepíná se v CSS podle `data-theme` / `prefers-color-scheme`. Ikony aplikace (`icon-192/512.png`, `apple-touch-icon.png`) jsou černé logo na bílém pozadí, 82 % plochy. Nová ikona na iPhonu vyžaduje nové přidání na plochu (nejdřív záloha, smazáním ikony se smažou data).
 - **Předvyplnění (v69):** u přístroje s polem Kabel a Počet pólů se po zadání jmenovitého proudu a počtu pólů předvyplní kabel CYKY-J (`cableFor()` v app.js: do 10 A 1,5 mm², do 16 A 2,5, 20 a 25 A 4, 32 A 6, do 50 A 10, 63 A 16; 1P, 1P+N, 2P = 3 žíly, 3P, 3P+N, 4P = 5 žil). Přepíše se jen prázdné pole nebo dřívější návrh, ručně zadaný kabel zůstane. V Revizi se u přístroje s Riso, má-li prázdné pole, předvyplní zkušební napětí 500 V a Riso >999 MΩ. (v70) U chrániče a jističe-chrániče se předvyplní Provedení „Nezpožděný“ (při zobrazení pole v detailu) a v Revizi Při 0,5× IΔn a Tlačítko TEST = OK.
 - **Vzhled schématu (v43, podle vzoru DINPanel):** přívod se šipkou nahoře, hlavní chránič svisle na přívodu, hlavní sběrnice; chránič s členy visí pod hlavní sběrnicí (uprostřed nad svými jističi, bez sloupce v tabulce) s vlastní sběrnicí; jističe jsou dole těsně nad spotřebiči (zásuvka, svítidlo, čtverec, podružný rozvaděč – poznává se z textu „Spotřebič“), tabulka Obvod / Spotřebič / Kabel / Jištění.
 - **Značky schématu (v42):** podle IEC 60617 (jistič = rozpínací kontakt s křížkem a spouští, chránič = kontakt + toroid IΔ, pojistka = obdélník s čarou, SPD = varistor a zem); konec vedení je otevřený kroužek (svorka), ne zemnění. Tabulka údajů a razítko mají šířku jen 186 mm, ne celý list.

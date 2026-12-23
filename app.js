@@ -82,8 +82,8 @@ function cableFor(d) {
   if (!s) return '';
   return 'CYKY-J ' + (/^(1P|1P\+N|2P)$/.test(d.poles) ? 3 : 5) + '×' + s;
 }
-const VERSION = 71;
-const BUILD_DATE = '21. 12. 2026';
+const VERSION = 72;
+const BUILD_DATE = '23. 12. 2026';
 
 /* ---------- IndexedDB ---------- */
 let db = null;

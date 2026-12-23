@@ -251,7 +251,14 @@ fieldset.chks legend { padding: 0; margin-bottom: 2px; }
   opacity: 1; transition: opacity .35s ease; pointer-events: all;
 }
 #splash.hide { opacity: 0; pointer-events: none; }
-#splash img { border-radius: 20px; margin-bottom: 14px; }
+#splash .sp-logo { margin-bottom: 18px; }
+#splash .sp-dark { display: none; }
+:root[data-theme="dark"] #splash .sp-light { display: none; }
+:root[data-theme="dark"] #splash .sp-dark { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #splash .sp-light { display: none; }
+  :root:not([data-theme="light"]) #splash .sp-dark { display: inline; }
+}
 #splash .sp-name { font-size: 26px; font-weight: 600; letter-spacing: .01em; }
 #splash .sp-web { font-size: 15px; color: var(--muted); }
 #splash .sp-ver { font-size: 13px; color: var(--muted); margin-top: 18px; }
